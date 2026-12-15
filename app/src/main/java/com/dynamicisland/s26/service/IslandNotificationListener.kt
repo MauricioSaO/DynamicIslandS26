@@ -1,0 +1,299 @@
+package com.dynamicisland.s26.service
+
+import android.app.Notification
+import android.content.ComponentName
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import com.dynamicisland.s26.model.IslandActivity
+import com.dynamicisland.s26.model.RemoteReplyAction
+import com.dynamicisland.s26.state.IslandStateManager
+
+class IslandNotificationListener : NotificationListenerService() {
+
+    private var mediaSessionManager: MediaSessionManager? = null
+    private var activeMediaController: MediaController? = null
+    private var audioManager: AudioManager? = null
+
+    private val activeSessionsListener =
+        MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
+            bindPrimaryMediaController(controllers?.firstOrNull())
+        }
+
+    private val mediaCallback = object : MediaController.Callback() {
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            publishMediaState()
+        }
+
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            publishMediaState()
+        }
+
+        override fun onSessionDestroyed() {
+            activeMediaController = null
+            IslandStateManager.removeActivity("media_session")
+        }
+    }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        mediaSessionManager = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+
+        val component = ComponentName(this, IslandNotificationListener::class.java)
+        runCatching {
+            val sessions = mediaSessionManager?.getActiveSessions(component)
+            bindPrimaryMediaController(sessions?.firstOrNull())
+            mediaSessionManager?.addOnActiveSessionsChangedListener(activeSessionsListener, component)
+        }
+
+        IslandStateManager.mediaActionHandler = object : IslandStateManager.MediaActionHandler {
+            override fun playPause() {
+                val controller = activeMediaController ?: return
+                val isPlaying = controller.playbackState?.state == PlaybackState.STATE_PLAYING
+                if (isPlaying) controller.transportControls.pause()
+                else controller.transportControls.play()
+            }
+
+            override fun next() {
+                activeMediaController?.transportControls?.skipToNext()
+            }
+
+            override fun previous() {
+                activeMediaController?.transportControls?.skipToPrevious()
+            }
+
+            override fun seekTo(positionMs: Long) {
+                activeMediaController?.transportControls?.seekTo(positionMs)
+            }
+        }
+
+        // Processa notificações já ativas ao conectar
+        runCatching {
+            activeNotifications?.forEach { onNotificationPosted(it) }
+        }
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        runCatching {
+            mediaSessionManager?.removeOnActiveSessionsChangedListener(activeSessionsListener)
+        }
+        activeMediaController?.unregisterCallback(mediaCallback)
+        activeMediaController = null
+        IslandStateManager.mediaActionHandler = null
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        val notification = sbn?.notification ?: return
+        val pkg = sbn.packageName ?: return
+        if (pkg == packageName) return
+
+        val extras = notification.extras
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        val appName = getAppName(pkg)
+        val iconBitmap = runCatching {
+            notification.smallIcon?.loadDrawable(this)?.toBitmap(96)
+        }.getOrNull()
+
+        // 1. Chamadas (Telefone, WhatsApp, Meet, etc.)
+        if (notification.category == Notification.CATEGORY_CALL) {
+            val actions = notification.actions ?: emptyArray()
+            val hangupIntent = actions.firstOrNull {
+                it.title?.toString()?.contains("desligar", true) == true ||
+                    it.title?.toString()?.contains("recusar", true) == true ||
+                    it.title?.toString()?.contains("decline", true) == true ||
+                    it.title?.toString()?.contains("end", true) == true
+            }?.actionIntent ?: actions.lastOrNull()?.actionIntent
+
+            val answerIntent = actions.firstOrNull {
+                it.title?.toString()?.contains("atender", true) == true ||
+                    it.title?.toString()?.contains("answer", true) == true
+            }?.actionIntent
+
+            IslandStateManager.upsertActivity(
+                IslandActivity.CallActivity(
+                    id = "call_${sbn.key}",
+                    callerName = title.ifBlank { appName },
+                    statusText = text.ifBlank { "Em chamada" },
+                    isOngoing = sbn.isOngoing,
+                    startTimeMs = notification.`when`.takeIf { it > 0 } ?: System.currentTimeMillis(),
+                    icon = iconBitmap,
+                    answerIntent = answerIntent,
+                    hangupIntent = hangupIntent,
+                    contentIntent = notification.contentIntent
+                )
+            )
+            return
+        }
+
+        // 2. Timer / Cronômetro / Alarme
+        val usesChronometer = extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false)
+        if (usesChronometer || notification.category == Notification.CATEGORY_ALARM) {
+            val isCountDown = extras.getBoolean("android.chronometerCountDown", false)
+            val actions = notification.actions ?: emptyArray()
+            val toggleIntent = actions.getOrNull(0)?.actionIntent
+            val cancelIntent = actions.getOrNull(1)?.actionIntent
+
+            IslandStateManager.upsertActivity(
+                IslandActivity.TimerActivity(
+                    id = "timer_${sbn.key}",
+                    label = title.ifBlank { "Timer" },
+                    baseTimeMs = notification.`when`.takeIf { it > 0 } ?: System.currentTimeMillis(),
+                    isCountDown = isCountDown,
+                    toggleIntent = toggleIntent,
+                    cancelIntent = cancelIntent,
+                    contentIntent = notification.contentIntent
+                )
+            )
+            return
+        }
+
+        // 3. Live Activities (notificações contínuas com barra de progresso: Uber, iFood, Maps, downloads)
+        val maxProgress = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
+        val progress = extras.getInt(Notification.EXTRA_PROGRESS, 0)
+        val indeterminate = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
+
+        if (sbn.isOngoing && (maxProgress > 0 || indeterminate)) {
+            IslandStateManager.upsertActivity(
+                IslandActivity.LiveUpdateActivity(
+                    id = "live_${sbn.key}",
+                    appName = appName,
+                    title = title.ifBlank { appName },
+                    subtitle = text,
+                    progress = progress,
+                    maxProgress = maxProgress,
+                    isIndeterminate = indeterminate,
+                    icon = iconBitmap,
+                    contentIntent = notification.contentIntent
+                )
+            )
+            return
+        }
+
+        // Ignora notificações silenciosas/contínuas de sistema sem progresso (ex.: mídia já tratada por MediaSession)
+        if (sbn.isOngoing || (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) {
+            return
+        }
+
+        // 4. Notificação comum / Mensagem com resposta rápida (RemoteInput)
+        if (title.isBlank() && text.isBlank()) return
+
+        val replyAction = notification.actions?.firstNotNullOfOrNull { action ->
+            val remoteInput = action.remoteInputs?.firstOrNull() ?: return@firstNotNullOfOrNull null
+            val pendingIntent = action.actionIntent ?: return@firstNotNullOfOrNull null
+            RemoteReplyAction(
+                pendingIntent = pendingIntent,
+                remoteInput = remoteInput,
+                label = action.title?.toString() ?: "Responder"
+            )
+        }
+
+        IslandStateManager.upsertActivity(
+            IslandActivity.NotificationBanner(
+                id = "notif_${sbn.key}",
+                appName = appName,
+                title = title.ifBlank { appName },
+                text = text,
+                icon = iconBitmap,
+                replyAction = replyAction,
+                contentIntent = notification.contentIntent
+            )
+        )
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        val key = sbn?.key ?: return
+        IslandStateManager.removeActivity("call_$key")
+        IslandStateManager.removeActivity("timer_$key")
+        IslandStateManager.removeActivity("live_$key")
+        IslandStateManager.removeActivity("notif_$key")
+    }
+
+    private fun bindPrimaryMediaController(controller: MediaController?) {
+        if (activeMediaController?.sessionToken == controller?.sessionToken) {
+            publishMediaState()
+            return
+        }
+        activeMediaController?.unregisterCallback(mediaCallback)
+        activeMediaController = controller
+        if (controller != null) {
+            controller.registerCallback(mediaCallback)
+            publishMediaState()
+        } else {
+            IslandStateManager.removeActivity("media_session")
+        }
+    }
+
+    private fun publishMediaState() {
+        val controller = activeMediaController ?: return
+        val state = controller.playbackState
+        val metadata = controller.metadata
+
+        if (state == null || state.state == PlaybackState.STATE_NONE || state.state == PlaybackState.STATE_STOPPED) {
+            IslandStateManager.removeActivity("media_session")
+            return
+        }
+
+        val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+            ?: "Mídia"
+        val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+            ?: getAppName(controller.packageName)
+        val art = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+
+        IslandStateManager.upsertActivity(
+            IslandActivity.MediaActivity(
+                packageName = controller.packageName,
+                title = title,
+                artist = artist,
+                albumArt = art,
+                isPlaying = state.state == PlaybackState.STATE_PLAYING,
+                positionMs = state.position.coerceAtLeast(0L),
+                durationMs = duration.coerceAtLeast(0L),
+                audioOutputName = getCurrentAudioOutputName(),
+                contentIntent = controller.sessionActivity
+            )
+        )
+    }
+
+    private fun getCurrentAudioOutputName(): String {
+        val devices = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) ?: return "Alto-falante"
+        val bluetooth = devices.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
+        }
+        return bluetooth?.productName?.toString() ?: "Galaxy S26+"
+    }
+
+    private fun getAppName(pkg: String): String {
+        return runCatching {
+            val info = packageManager.getApplicationInfo(pkg, 0)
+            packageManager.getApplicationLabel(info).toString()
+        }.getOrDefault(pkg)
+    }
+
+    private fun Drawable.toBitmap(sizePx: Int): Bitmap {
+        if (this is BitmapDrawable && bitmap != null) return bitmap
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        setBounds(0, 0, canvas.width, canvas.height)
+        draw(canvas)
+        return bmp
+    }
+}
