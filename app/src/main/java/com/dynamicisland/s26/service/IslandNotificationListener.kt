@@ -226,12 +226,32 @@ class IslandNotificationListener : NotificationListenerService() {
         }
 
         val hideBody = IslandStateManager.uiState.value.calibration.privacyHideBody
+        @Suppress("DEPRECATION")
+        val rawMsgs = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+        val parsedMsgs = mutableListOf<String>()
+        val senders = linkedSetOf<String>()
+        rawMsgs?.forEach { item ->
+            val b = item as? android.os.Bundle ?: return@forEach
+            val sender = b.getCharSequence("sender")?.toString()
+                ?: (b.getParcelable("sender_person") as? android.app.Person)?.name?.toString()
+                ?: ""
+            val msgText = b.getCharSequence("text")?.toString().orEmpty()
+            if (sender.isNotBlank()) senders.add(sender)
+            if (msgText.isNotBlank()) {
+                parsedMsgs.add(if (sender.isNotBlank()) "$sender: $msgText" else msgText)
+            }
+        }
+        val choices = replyAction?.remoteInput?.choices?.mapNotNull { it?.toString() }.orEmpty()
+
         IslandStateManager.upsertActivity(
             IslandActivity.NotificationBanner(
                 id = "notif_${sbn.key}",
                 appName = appName,
                 title = title.ifBlank { appName },
                 text = if (hideBody) "Conteúdo oculto (privacidade)" else text,
+                participants = senders.take(3),
+                messages = if (hideBody) emptyList() else parsedMsgs.takeLast(3),
+                quickReplies = choices.take(3),
                 icon = iconBitmap,
                 replyAction = replyAction,
                 contentIntent = notification.contentIntent

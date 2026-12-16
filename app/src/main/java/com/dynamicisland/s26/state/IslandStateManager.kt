@@ -29,6 +29,7 @@ object IslandStateManager {
 
     var mediaActionHandler: MediaActionHandler? = null
     var torchOffHandler: ((String) -> Unit)? = null
+    var torchStrengthHandler: ((String, Int) -> Unit)? = null
     var glanceProvider: (() -> IslandActivity.GlanceActivity)? = null
 
     interface MediaActionHandler {

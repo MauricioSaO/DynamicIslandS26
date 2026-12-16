@@ -84,6 +84,7 @@ sealed interface IslandActivity {
         val watts: Float? = null,
         val temperatureC: Float? = null,
         val timeToFullMin: Long? = null,
+        val powerHistory: List<Float> = emptyList(),
         val expiresAtMs: Long = System.currentTimeMillis() + 3500L
     ) : IslandActivity {
         override val priority: Int = 90
@@ -113,6 +114,9 @@ sealed interface IslandActivity {
         val appName: String,
         val title: String,
         val text: String,
+        val participants: List<String> = emptyList(),
+        val messages: List<String> = emptyList(),
+        val quickReplies: List<String> = emptyList(),
         val icon: Bitmap? = null,
         val replyAction: RemoteReplyAction? = null,
         override val contentIntent: PendingIntent? = null,
@@ -158,7 +162,10 @@ sealed interface IslandActivity {
 
     data class TorchActivity(
         override val id: String = "torch_active",
-        val cameraId: String
+        val cameraId: String,
+        val strengthLevel: Int = 3,
+        val maxStrengthLevel: Int = 5,
+        val supportsStrength: Boolean = false
     ) : IslandActivity {
         override val priority: Int = 65
     }
@@ -168,6 +175,7 @@ sealed interface IslandActivity {
         val appName: String,
         val title: String,
         val subtitle: String,
+        val etaText: String = "",
         val progress: Int,
         val maxProgress: Int,
         val isIndeterminate: Boolean,

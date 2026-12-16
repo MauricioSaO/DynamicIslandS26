@@ -18,6 +18,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -27,6 +28,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,18 +41,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryFull
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.BluetoothConnected
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DirectionsBike
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Headphones
@@ -85,9 +91,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -532,41 +544,57 @@ private fun ExpandedContent(
 
 @Composable
 private fun StackPeekList(items: List<IslandActivity>) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Atividades ativas", color = Color(0xFFA1A1AA), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items.take(4).forEach { act ->
-            val label = when (act) {
-                is IslandActivity.MediaActivity -> "${act.title} • ${act.artist}"
-                is IslandActivity.CallActivity -> "Chamada: ${act.callerName}"
-                is IslandActivity.ScreenRecordingActivity -> "Gravação de tela"
-                is IslandActivity.TimerActivity -> act.label
-                is IslandActivity.NavigationActivity -> "${act.appName}: ${act.instruction}"
-                is IslandActivity.CalendarActivity -> "Agenda: ${act.title}"
-                is IslandActivity.TorchActivity -> "Lanterna ligada"
-                is IslandActivity.LiveUpdateActivity -> "${act.appName}: ${act.title}"
-                is IslandActivity.NotificationBanner -> "${act.appName}: ${act.title}"
-                is IslandActivity.TransientAlert -> act.title
-                is IslandActivity.GlanceActivity -> "Glance (${act.batteryPercent}%)"
+            val (title, subtitle, rightValue, badgeColor) = when (act) {
+                is IslandActivity.MediaActivity -> listOf(act.title, act.artist, if (act.isPlaying) "▶" else "❚❚", AppleBlue)
+                is IslandActivity.CallActivity -> listOf(act.callerName, act.statusText, "Em chamada", AppleGreen)
+                is IslandActivity.ScreenRecordingActivity -> listOf("Gravação de tela", "Ativa", "● REC", AppleRed)
+                is IslandActivity.TimerActivity -> listOf(act.label, "Timer", "Ativo", AppleOrange)
+                is IslandActivity.NavigationActivity -> listOf(act.instruction, act.appName, act.distanceOrEta, AppleGreen)
+                is IslandActivity.CalendarActivity -> listOf(act.title, act.location.ifBlank { "Agenda" }, "Em breve", ApplePurple)
+                is IslandActivity.TorchActivity -> listOf("Lanterna", "Brilho ${act.strengthLevel}/${act.maxStrengthLevel}", "Ativa", AppleOrange)
+                is IslandActivity.LiveUpdateActivity -> listOf(act.title, act.subtitle, act.etaText.ifBlank { "${act.progress}%" }, AppleOrange)
+                is IslandActivity.NotificationBanner -> listOf(act.title, act.text, act.appName, AppleGreen)
+                is IslandActivity.TransientAlert -> listOf(act.title, act.subtitle, act.levelPercent?.let { "$it%" } ?: "", alertColor(act.type))
+                is IslandActivity.GlanceActivity -> listOf("Glance", "Resumo", "${act.batteryPercent}%", AppleBlue)
             }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF18181D))
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF141418))
                     .clickable { IslandStateManager.focusActivity(act.id) }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(label, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Icon(
-                    Icons.Rounded.Close,
-                    "Dispensar",
-                    tint = Color(0xFF71717A),
-                    modifier = Modifier
-                        .size(16.dp)
-                        .clickable { IslandStateManager.removeActivity(act.id) }
-                )
+                val color = badgeColor as Color
+                Box(
+                    modifier = Modifier.size(34.dp).clip(CircleShape).background(color.copy(alpha = 0.2f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when (act) {
+                        is IslandActivity.MediaActivity -> AlbumArtThumb(act.albumArt, 34.dp, corner = 10.dp)
+                        is IslandActivity.TimerActivity -> Icon(Icons.Rounded.Timer, null, tint = color, modifier = Modifier.size(18.dp))
+                        is IslandActivity.TorchActivity -> Icon(Icons.Rounded.FlashlightOn, null, tint = color, modifier = Modifier.size(18.dp))
+                        is IslandActivity.LiveUpdateActivity -> Icon(Icons.Rounded.DirectionsBike, null, tint = color, modifier = Modifier.size(18.dp))
+                        is IslandActivity.CalendarActivity -> Icon(Icons.Rounded.CalendarToday, null, tint = color, modifier = Modifier.size(18.dp))
+                        is IslandActivity.NavigationActivity -> Icon(Icons.Rounded.Navigation, null, tint = color, modifier = Modifier.size(18.dp))
+                        is IslandActivity.TransientAlert -> AlertIcon(act.type, 18.dp)
+                        else -> Icon(Icons.Rounded.Notifications, null, tint = color, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(title as String, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if ((subtitle as String).isNotBlank()) {
+                        Text(subtitle, color = Color(0xFF8E8E93), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                val rightStr = rightValue as String
+                if (rightStr.isNotBlank()) {
+                    Text(rightStr, color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }
@@ -777,56 +805,130 @@ private fun ExpandedCalendar(cal: IslandActivity.CalendarActivity) {
 
 @Composable
 private fun ExpandedTorch(torch: IslandActivity.TorchActivity) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Box(
-                modifier = Modifier.size(40.dp).clip(CircleShape).background(AppleOrange.copy(alpha = 0.2f)),
+                modifier = Modifier.size(44.dp).clip(CircleShape).background(AppleOrange.copy(alpha = 0.2f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.FlashlightOn, null, tint = AppleOrange, modifier = Modifier.size(22.dp))
+                Icon(Icons.Rounded.FlashlightOn, null, tint = AppleOrange, modifier = Modifier.size(24.dp))
             }
             Spacer(modifier = Modifier.width(12.dp))
-            Column {
-                Text("Lanterna ligada", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                Text("Galaxy S26+", color = Color(0xFFA1A1AA), fontSize = 12.sp)
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Lanterna", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                val sub = if (torch.supportsStrength) {
+                    "Brilho ${torch.strengthLevel} de ${torch.maxStrengthLevel}"
+                } else {
+                    "Ligada • Galaxy S26+"
+                }
+                Text(sub, color = Color(0xFFA1A1AA), fontSize = 12.sp)
             }
         }
-        Text(
-            text = "Desligar",
-            color = Color.Black,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier
-                .clip(RoundedCornerShape(14.dp))
-                .background(AppleOrange)
-                .clickable { IslandStateManager.torchOffHandler?.invoke(torch.cameraId) }
-                .padding(horizontal = 14.dp, vertical = 7.dp)
-        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val steps = torch.maxStrengthLevel.coerceIn(1, 5)
+                for (lvl in 1..steps) {
+                    val active = lvl <= torch.strengthLevel
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(8.dp)
+                            .clip(CircleShape)
+                            .background(if (active) Color(0xFFFFD670) else Color(0xFF2C2C32))
+                            .clickable(enabled = torch.supportsStrength) {
+                                IslandStateManager.torchStrengthHandler?.invoke(torch.cameraId, lvl)
+                            }
+                    )
+                }
+            }
+            Text(
+                text = "Desligar",
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF232328))
+                    .clickable { IslandStateManager.torchOffHandler?.invoke(torch.cameraId) }
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+        }
     }
 }
 
 @Composable
 private fun ExpandedLiveUpdate(live: IslandActivity.LiveUpdateActivity) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconThumbOrFallback(live.icon, Icons.Rounded.Notifications, AppleBlue, 36.dp)
+    val pct = if (live.maxProgress > 0) (live.progress.toFloat() / live.maxProgress.toFloat()).coerceIn(0f, 1f) else 0.5f
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier.size(40.dp).clip(CircleShape).background(AppleOrange.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                IconThumbOrFallback(live.icon, Icons.Rounded.DirectionsBike, AppleOrange, 24.dp)
+            }
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(live.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(live.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (live.subtitle.isNotBlank()) {
-                    Text(live.subtitle, color = Color(0xFFA1A1AA), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(live.subtitle, color = Color(0xFFA1A1AA), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+            val rightTxt = live.etaText.ifBlank { if (live.maxProgress > 0) "${(pct * 100).toInt()}%" else "" }
+            if (rightTxt.isNotBlank()) {
+                Text(rightTxt, color = AppleOrange, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
         }
-        if (live.isIndeterminate) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape), color = AppleBlue, trackColor = Color(0xFF2C2C32))
-        } else if (live.maxProgress > 0) {
-            val pct = (live.progress.toFloat() / live.maxProgress.toFloat()).coerceIn(0f, 1f)
-            LinearProgressIndicator(progress = { pct }, modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape), color = AppleBlue, trackColor = Color(0xFF2C2C32))
+
+        // Barra de progresso em dois tons (laranja concluído + verde restante) com ícone flutuante
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(28.dp),
+            contentAlignment = Alignment.BottomStart
+        ) {
+            val totalW = maxWidth
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(CircleShape)
+                    .background(AppleGreen.copy(alpha = 0.8f))
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(pct)
+                    .height(6.dp)
+                    .clip(CircleShape)
+                    .background(AppleOrange)
+            )
+            val badgeOffset = ((totalW - 22.dp) * pct).coerceAtLeast(0.dp)
+            Box(
+                modifier = Modifier
+                    .offset(x = badgeOffset, y = (-8).dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF3A2212))
+                    .border(1.dp, AppleOrange, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.DirectionsBike, null, tint = AppleOrange, modifier = Modifier.size(13.dp))
+            }
         }
     }
 }
@@ -840,67 +942,143 @@ private fun ExpandedNotification(
     var showReplyBox by remember { mutableStateOf(false) }
     var replyText by remember { mutableStateOf("") }
 
+    fun sendQuickReply(text: String) {
+        val action = notif.replyAction ?: return
+        val replyIntent = Intent()
+        val bundle = Bundle().apply {
+            putCharSequence(action.remoteInput.resultKey, text)
+        }
+        RemoteInput.addResultsToIntent(arrayOf(action.remoteInput), replyIntent, bundle)
+        runCatching { action.pendingIntent.send(context, 0, replyIntent) }
+        onRequestKeyboardFocus(false)
+        IslandStateManager.dismissCurrent()
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconThumbOrFallback(notif.icon, Icons.Rounded.Notifications, Color.White, 38.dp)
-            Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(notif.appName, color = Color(0xFF8E8E93), fontSize = 11.sp)
-                Text(notif.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                if (notif.text.isNotBlank()) {
-                    Text(notif.text, color = Color(0xFFD4D4D8), fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        if (!showReplyBox) {
+            Row(verticalAlignment = Alignment.Top) {
+                if (notif.participants.size >= 2) {
+                    StackedAvatars(notif.participants)
+                } else {
+                    IconThumbOrFallback(notif.icon, Icons.Rounded.Notifications, AppleGreen, 38.dp)
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(notif.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
+                        val meta = if (notif.participants.size >= 2) "${notif.appName} • ${notif.participants.size} pessoas" else notif.appName
+                        Text(meta, color = Color(0xFF8E8E93), fontSize = 11.sp)
+                    }
+                    if (notif.messages.isNotEmpty()) {
+                        notif.messages.forEach { line ->
+                            Text(line, color = Color(0xFFD4D4D8), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    } else if (notif.text.isNotBlank()) {
+                        Text(notif.text, color = Color(0xFFD4D4D8), fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+
+            if (notif.replyAction != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color(0xFF153824))
+                        .clickable {
+                            showReplyBox = true
+                            onRequestKeyboardFocus(true)
+                        }
+                        .padding(vertical = 10.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.Reply, null, tint = Color(0xFFD4F5DF), modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(notif.replyAction.label, color = Color(0xFFD4F5DF), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        } else {
+            val suggestions = notif.quickReplies.ifEmpty { listOf("A caminho", "Tudo certo", "Te ligo já") }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                suggestions.take(3).forEach { chip ->
+                    Text(
+                        text = chip,
+                        color = Color(0xFFD4F5DF),
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF153824))
+                            .clickable { sendQuickReply(chip) }
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = replyText,
+                    onValueChange = { replyText = it },
+                    placeholder = { Text("Responder...", fontSize = 13.sp, color = Color.Gray) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(22.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedContainerColor = Color(0xFF1A1A20),
+                        unfocusedContainerColor = Color(0xFF1A1A20),
+                        focusedBorderColor = AppleGreen,
+                        unfocusedBorderColor = IslandBorder
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(AppleGreen)
+                        .clickable {
+                            if (replyText.isNotBlank()) sendQuickReply(replyText)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.ArrowUpward, "Enviar", tint = Color.Black, modifier = Modifier.size(20.dp))
                 }
             }
         }
+    }
+}
 
-        if (notif.replyAction != null) {
-            if (!showReplyBox) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    Text(
-                        text = notif.replyAction.label,
-                        color = AppleBlue,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(AppleBlue.copy(alpha = 0.16f))
-                            .clickable {
-                                showReplyBox = true
-                                onRequestKeyboardFocus(true)
-                            }
-                            .padding(horizontal = 14.dp, vertical = 6.dp)
-                    )
-                }
-            } else {
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = replyText,
-                        onValueChange = { replyText = it },
-                        placeholder = { Text("Responder...", fontSize = 13.sp, color = Color.Gray) },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = AppleBlue,
-                            unfocusedBorderColor = IslandBorder
-                        ),
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(onClick = {
-                        if (replyText.isNotBlank()) {
-                            val replyIntent = Intent()
-                            val bundle = Bundle().apply {
-                                putCharSequence(notif.replyAction.remoteInput.resultKey, replyText)
-                            }
-                            RemoteInput.addResultsToIntent(arrayOf(notif.replyAction.remoteInput), replyIntent, bundle)
-                            runCatching { notif.replyAction.pendingIntent.send(context, 0, replyIntent) }
-                            onRequestKeyboardFocus(false)
-                            IslandStateManager.dismissCurrent()
-                        }
-                    }) {
-                        Icon(Icons.AutoMirrored.Rounded.Send, "Enviar", tint = AppleBlue)
-                    }
-                }
+@Composable
+private fun StackedAvatars(names: List<String>) {
+    val palette = listOf(AppleGreen, AppleBlue, ApplePurple)
+    Box(modifier = Modifier.width(46.dp).height(42.dp)) {
+        names.take(3).forEachIndexed { idx, name ->
+            val initial = name.firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+            Box(
+                modifier = Modifier
+                    .offset(x = (idx * 9).dp, y = (idx * 3).dp)
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(palette[idx % palette.size].copy(alpha = 0.85f))
+                    .border(1.5.dp, IslandBlack, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(initial, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -909,6 +1087,47 @@ private fun ExpandedNotification(
 @Composable
 private fun ExpandedAlert(alert: IslandActivity.TransientAlert) {
     val accent = alertColor(alert.type)
+    if (alert.type == IslandActivity.TransientAlert.AlertType.CHARGING && alert.levelPercent != null) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text("${alert.levelPercent}%", color = AppleGreen, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                    Text("Carregando", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                BatteryVisualIcon(percent = alert.levelPercent)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text("Fonte", color = Color(0xFF8E8E93), fontSize = 11.sp)
+                    Text(alert.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("Potência", color = Color(0xFF8E8E93), fontSize = 11.sp)
+                    val rightLabel = alert.watts?.let { "%.1f W".format(it) }
+                        ?: alert.timeToFullMin?.let { "~${it} min" }
+                        ?: "Ativa"
+                    Text(rightLabel, color = AppleGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            ChargingPowerGraph(
+                samples = alert.powerHistory.ifEmpty {
+                    listOfNotNull(alert.watts).let { if (it.isEmpty()) listOf(12f, 18f, 22f, 20f, 19f) else listOf(it[0] * 0.6f, it[0] * 0.9f, it[0], it[0] * 0.95f) }
+                },
+                accent = AppleGreen
+            )
+        }
+        return
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -920,14 +1139,8 @@ private fun ExpandedAlert(alert: IslandActivity.TransientAlert) {
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(alert.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    val extra = buildList {
-                        alert.watts?.let { add("%.1f W".format(it)) }
-                        alert.temperatureC?.let { add("%.1f°C".format(it)) }
-                        alert.timeToFullMin?.let { add("~${it}min p/ 100%") }
-                    }.joinToString(" • ")
-                    val sub = extra.ifBlank { alert.subtitle }
-                    if (sub.isNotBlank()) {
-                        Text(sub, color = accent, fontSize = 12.sp)
+                    if (alert.subtitle.isNotBlank()) {
+                        Text(alert.subtitle, color = accent, fontSize = 12.sp)
                     }
                 }
             }
@@ -943,6 +1156,83 @@ private fun ExpandedAlert(alert: IslandActivity.TransientAlert) {
                 trackColor = Color(0xFF2C2C32)
             )
         }
+    }
+}
+
+@Composable
+private fun BatteryVisualIcon(percent: Int) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .width(68.dp)
+                .height(32.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .border(2.dp, Color(0xFF9CA3AF), RoundedCornerShape(8.dp))
+                .padding(3.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth((percent / 100f).coerceIn(0.08f, 1f))
+                    .height(26.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(AppleGreen)
+            )
+            Icon(
+                Icons.Rounded.Bolt,
+                null,
+                tint = IslandBlack,
+                modifier = Modifier.size(18.dp).align(Alignment.Center)
+            )
+        }
+        Spacer(modifier = Modifier.width(2.dp))
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(12.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(Color(0xFF9CA3AF))
+        )
+    }
+}
+
+@Composable
+private fun ChargingPowerGraph(samples: List<Float>, accent: Color) {
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(34.dp)
+    ) {
+        val pts = if (samples.size >= 2) samples else listOf(10f, 18f, 16f)
+        val maxVal = (pts.maxOrNull() ?: 25f).coerceAtLeast(1f)
+        val stepX = size.width / (pts.size - 1).coerceAtLeast(1)
+        val linePath = Path()
+        val fillPath = Path()
+        pts.forEachIndexed { i, v ->
+            val x = i * stepX
+            val y = size.height - ((v / maxVal) * (size.height - 6f)) - 3f
+            if (i == 0) {
+                linePath.moveTo(x, y)
+                fillPath.moveTo(x, size.height)
+                fillPath.lineTo(x, y)
+            } else {
+                linePath.lineTo(x, y)
+                fillPath.lineTo(x, y)
+            }
+        }
+        fillPath.lineTo(size.width, size.height)
+        fillPath.close()
+
+        drawPath(
+            path = fillPath,
+            brush = Brush.verticalGradient(listOf(accent.copy(alpha = 0.28f), Color.Transparent))
+        )
+        drawPath(
+            path = linePath,
+            color = accent,
+            style = Stroke(width = 3.5f, cap = StrokeCap.Round)
+        )
+        val lastY = size.height - ((pts.last() / maxVal) * (size.height - 6f)) - 3f
+        drawCircle(color = accent, radius = 5f, center = Offset(size.width - 3f, lastY))
     }
 }
 

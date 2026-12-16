@@ -375,11 +375,12 @@ private fun SetupScreen() {
                                 id = "demo_charge",
                                 type = IslandActivity.TransientAlert.AlertType.CHARGING,
                                 title = "Super Fast Charging",
-                                subtitle = "84%",
-                                levelPercent = 84,
+                                subtitle = "72%",
+                                levelPercent = 72,
                                 watts = 25.4f,
                                 temperatureC = 32.8f,
-                                timeToFullMin = 18L
+                                timeToFullMin = 18L,
+                                powerHistory = listOf(10f, 16f, 22f, 25.4f, 24.8f, 25.2f)
                             )
                         )
                     },
@@ -416,8 +417,9 @@ private fun SetupScreen() {
                                 id = "demo_live",
                                 appName = "iFood",
                                 title = "Pedido a caminho",
-                                subtitle = "Chega em 6 min • Entregador próximo",
-                                progress = 72,
+                                subtitle = "Entregador • 2 itens",
+                                etaText = "11 min",
+                                progress = 42,
                                 maxProgress = 100,
                                 isIndeterminate = false
                             )
@@ -425,7 +427,7 @@ private fun SetupScreen() {
                     },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Entrega 72%")
+                    Text("Entrega 11m")
                 }
             }
 

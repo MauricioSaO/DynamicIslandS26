@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.os.BatteryManager
@@ -33,6 +34,8 @@ class SystemEventsMonitor(
     private var fullBatteryWarned = false
     private var lastBatteryPercent = 100
     private var screenRecordCallback: Consumer<Int>? = null
+    private val powerHistory = ArrayDeque<Float>()
+    private var lastTorchCameraId: String? = null
 
     private val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -64,13 +67,47 @@ class SystemEventsMonitor(
     private val torchCallback = object : CameraManager.TorchCallback() {
         override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
             if (enabled) {
+                lastTorchCameraId = cameraId
+                val (level, maxLevel, supported) = queryTorchStrength(cameraId)
                 IslandStateManager.upsertActivity(
-                    IslandActivity.TorchActivity(cameraId = cameraId)
+                    IslandActivity.TorchActivity(
+                        cameraId = cameraId,
+                        strengthLevel = level,
+                        maxStrengthLevel = maxLevel,
+                        supportsStrength = supported
+                    )
                 )
             } else {
+                lastTorchCameraId = null
                 IslandStateManager.removeActivity("torch_active")
             }
         }
+
+        override fun onTorchStrengthLevelChanged(cameraId: String, newStrengthLevel: Int) {
+            if (lastTorchCameraId == cameraId) {
+                val (_, maxLevel, supported) = queryTorchStrength(cameraId)
+                IslandStateManager.upsertActivity(
+                    IslandActivity.TorchActivity(
+                        cameraId = cameraId,
+                        strengthLevel = newStrengthLevel,
+                        maxStrengthLevel = maxLevel,
+                        supportsStrength = supported
+                    )
+                )
+            }
+        }
+    }
+
+    private fun queryTorchStrength(cameraId: String): Triple<Int, Int, Boolean> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return Triple(1, 1, false)
+        }
+        return runCatching {
+            val chars = cameraManager.getCameraCharacteristics(cameraId)
+            val max = chars.get(CameraCharacteristics.FLASH_INFO_STRENGTH_MAXIMUM_LEVEL) ?: 1
+            val current = cameraManager.getTorchStrengthLevel(cameraId)
+            Triple(current, max.coerceAtLeast(1), max > 1)
+        }.getOrDefault(Triple(1, 1, false))
     }
 
     private val audioRecordingCallback = object : AudioManager.AudioRecordingCallback() {
@@ -105,6 +142,11 @@ class SystemEventsMonitor(
 
         IslandStateManager.torchOffHandler = { camId ->
             runCatching { cameraManager.setTorchMode(camId, false) }
+        }
+        IslandStateManager.torchStrengthHandler = { camId, level ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                runCatching { cameraManager.turnOnTorchWithStrengthLevel(camId, level) }
+            }
         }
         IslandStateManager.glanceProvider = {
             val next = calendarMonitor.latestNextEvent
@@ -190,6 +232,13 @@ class SystemEventsMonitor(
         val remainingMs = runCatching { batteryManager.computeChargeTimeRemaining() }.getOrDefault(-1L)
         val remainingMin = if (remainingMs > 0L) (remainingMs / 60_000L).coerceAtLeast(1L) else null
 
+        if (isCharging && watts != null) {
+            powerHistory.addLast(watts)
+            while (powerHistory.size > 16) powerHistory.removeFirst()
+        } else if (!isCharging) {
+            powerHistory.clear()
+        }
+
         if (lastChargingState != null && isCharging && lastChargingState == false) {
             IslandStateManager.upsertActivity(
                 IslandActivity.TransientAlert(
@@ -201,6 +250,7 @@ class SystemEventsMonitor(
                     watts = watts,
                     temperatureC = tempC,
                     timeToFullMin = remainingMin,
+                    powerHistory = powerHistory.toList(),
                     expiresAtMs = System.currentTimeMillis() + 4200L
                 )
             )
