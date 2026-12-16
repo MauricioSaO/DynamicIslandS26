@@ -326,6 +326,8 @@ data class IslandUiState(
     val privacy: PrivacyIndicators = PrivacyIndicators(),
     val isFullscreen: Boolean = false,
     val isLocked: Boolean = false,
+    /** A janela da ilha está acima da barra de status (modo acessibilidade): toque direto na pílula. */
+    val aboveStatusBar: Boolean = false,
     val cutout: CutoutGeometry = CutoutGeometry(),
     val calibration: CalibrationConfig = CalibrationConfig(),
     val isServiceRunning: Boolean = false

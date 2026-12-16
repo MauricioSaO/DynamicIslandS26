@@ -218,7 +218,8 @@ fun DynamicIslandOverlay(
         with(density) { maxOf(resPx, state.cutout.statusBarPx).toDp() }
     }
     val pillBottomDp = topOffsetDp + minPillHeightDp
-    val touchStripDp: Dp = if (state.isFullscreen) 0.dp
+    // Acima da barra de status (modo acessibilidade) o toque chega direto na pílula: sem faixa.
+    val touchStripDp: Dp = if (state.isFullscreen || state.aboveStatusBar) 0.dp
         else ((statusBarHeightDp - pillBottomDp).coerceAtLeast(0.dp) + TOUCH_STRIP_EXTRA)
 
     LaunchedEffect(state.mode) {

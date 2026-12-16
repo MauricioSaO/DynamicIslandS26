@@ -4,4 +4,6 @@
     <string name="notification_listener_label">Dynamic Island S26 Listener</string>
     <string name="api_permission_label">mostrar atividades na Dynamic Island</string>
     <string name="api_permission_description">Permite que o app mostre e atualize atividades na Dynamic Island.</string>
+    <string name="accessibility_label">Dynamic Island S26 (toque na ilha)</string>
+    <string name="accessibility_description">Permite tocar direto na ilha ao lado da câmera. Sem isso, a barra de status do sistema fica por cima e recebe esses toques. O serviço não lê o conteúdo da tela nem de outros apps.</string>
 </resources>

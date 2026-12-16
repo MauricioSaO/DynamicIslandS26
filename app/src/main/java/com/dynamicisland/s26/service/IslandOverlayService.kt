@@ -67,6 +67,7 @@ class IslandOverlayService :
     private lateinit var oneUiBlend: OneUiBlend
     private var overlayView: View? = null
     private var layoutParams: WindowManager.LayoutParams? = null
+    private var attachedWindowManager: WindowManager? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -94,6 +95,10 @@ class IslandOverlayService :
 
         updateCutoutGeometry()
         attachOverlayView()
+        // Quando o modo acessibilidade liga ou desliga, move a ilha para a janela certa.
+        lifecycleScope.launch {
+            IslandAccessibilityService.instance.collect { a11y -> moveOverlayTo(a11y) }
+        }
         IslandStateManager.setServiceRunning(true)
     }
 
@@ -122,8 +127,10 @@ class IslandOverlayService :
         statsMonitor.stop()
         screenStateMonitor.stop()
         oneUiBlend.restoreAll()
-        overlayView?.let { runCatching { windowManager.removeView(it) } }
+        overlayView?.let { view -> runCatching { (attachedWindowManager ?: windowManager).removeView(view) } }
         overlayView = null
+        attachedWindowManager = null
+        IslandStateManager.setAboveStatusBar(false)
         internalViewModelStore.clear()
     }
 
@@ -190,7 +197,43 @@ class IslandOverlayService :
         root.addView(composeView)
 
         overlayView = root
-        windowManager.addView(root, params)
+        moveOverlayTo(IslandAccessibilityService.instance.value)
+    }
+
+    /**
+     * Anexa a ilha ao WindowManager do serviço de acessibilidade (janela acima da barra de status,
+     * toque direto na pílula) quando ele está ativo; senão, a uma janela de overlay comum.
+     */
+    private fun moveOverlayTo(a11y: IslandAccessibilityService?) {
+        val view = overlayView ?: return
+        val params = layoutParams ?: return
+        val targetWm = if (a11y != null) {
+            a11y.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        } else {
+            windowManager
+        }
+        val targetType = if (a11y != null) {
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        } else {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        }
+        if (attachedWindowManager === targetWm && params.type == targetType) return
+
+        attachedWindowManager?.let { old -> runCatching { old.removeViewImmediate(view) } }
+        attachedWindowManager = null
+        params.type = targetType
+        val added = runCatching { targetWm.addView(view, params) }.isSuccess
+        if (added) {
+            attachedWindowManager = targetWm
+            IslandStateManager.setAboveStatusBar(a11y != null)
+        } else if (a11y != null) {
+            // Se a janela de acessibilidade falhar, volta para o overlay comum.
+            params.type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            if (runCatching { windowManager.addView(view, params) }.isSuccess) {
+                attachedWindowManager = windowManager
+            }
+            IslandStateManager.setAboveStatusBar(false)
+        }
     }
 
     private fun setOverlayFocusable(focusable: Boolean) {
@@ -199,10 +242,10 @@ class IslandOverlayService :
         val hasNotFocusable = (params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0
         if (focusable && hasNotFocusable) {
             params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
-            windowManager.updateViewLayout(view, params)
+            (attachedWindowManager ?: windowManager).updateViewLayout(view, params)
         } else if (!focusable && !hasNotFocusable) {
             params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-            windowManager.updateViewLayout(view, params)
+            (attachedWindowManager ?: windowManager).updateViewLayout(view, params)
         }
     }
 

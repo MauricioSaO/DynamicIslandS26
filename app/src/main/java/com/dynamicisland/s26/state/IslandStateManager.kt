@@ -74,6 +74,10 @@ object IslandStateManager {
         _uiState.update { it.copy(calibration = config) }
     }
 
+    fun setAboveStatusBar(above: Boolean) {
+        _uiState.update { it.copy(aboveStatusBar = above) }
+    }
+
     fun setFullscreen(fullscreen: Boolean) {
         _uiState.update { it.copy(isFullscreen = fullscreen) }
     }

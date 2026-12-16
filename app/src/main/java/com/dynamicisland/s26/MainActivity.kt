@@ -380,6 +380,31 @@ private fun SetupScreen() {
                     IslandStateManager.updateCalibration(updated)
                     CalibrationStore.save(context, updated)
                 }
+                // Toque direto na pílula exige a janela acima da barra de status (acessibilidade).
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Tocar direto na ilha", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text(
+                        if (uiState.aboveStatusBar) {
+                            "Ativo: a ilha fica acima da barra de status e recebe o toque na própria pílula."
+                        } else {
+                            "A barra de status do sistema fica por cima da ilha e recebe os toques ao lado da câmera. " +
+                                "Sem este modo, toque logo abaixo da ilha. Para tocar na pílula, ative " +
+                                "\"Dynamic Island S26 (toque na ilha)\" em Acessibilidade > Apps instalados."
+                        },
+                        color = Color(0xFFA1A1AA),
+                        fontSize = 12.sp
+                    )
+                    if (!uiState.aboveStatusBar) {
+                        OutlinedButton(onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    android.content.Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }) { Text("Abrir Acessibilidade") }
+                    }
+                }
                 ToggleRow("Diagnóstico de toque (mostra faixa e toques)", cal.touchDebug) {
                     val updated = cal.copy(touchDebug = it)
                     IslandStateManager.updateCalibration(updated)
