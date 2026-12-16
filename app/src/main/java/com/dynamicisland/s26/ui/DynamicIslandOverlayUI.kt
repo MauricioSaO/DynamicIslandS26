@@ -129,6 +129,8 @@ fun DynamicIslandOverlay(
         }
     }
 
+    val isSplit = state.mode == IslandMode.SPLIT && state.secondary != null
+
     Box(
         modifier = Modifier
             .padding(top = topOffsetDp)
@@ -136,9 +138,13 @@ fun DynamicIslandOverlay(
         contentAlignment = Alignment.TopCenter
     ) {
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            // Espaçador invisível à esquerda no modo SPLIT para manter a pílula principal centralizada na câmera
+            AnimatedVisibility(visible = isSplit) {
+                Spacer(modifier = Modifier.width(minPillHeightDp + 8.dp))
+            }
+
             // PÍLULA PRINCIPAL
             Box(
                 modifier = Modifier
@@ -151,7 +157,7 @@ fun DynamicIslandOverlay(
                     .clip(RoundedCornerShape(cornerRadius))
                     .background(IslandBlack)
                     .border(1.dp, IslandBorder, RoundedCornerShape(cornerRadius))
-                    .pointerInput(state.mode, primary?.id) {
+                    .pointerInput(state.mode, primary.id) {
                         var totalDrag = 0f
                         detectHorizontalDragGestures(
                             onDragStart = { totalDrag = 0f },
@@ -168,7 +174,7 @@ fun DynamicIslandOverlay(
                             if (state.mode == IslandMode.EXPANDED) {
                                 IslandStateManager.collapse()
                             } else {
-                                val intent = primary?.contentIntent
+                                val intent = primary.contentIntent
                                 if (intent != null) {
                                     runCatching { intent.send() }
                                 } else {
@@ -204,21 +210,24 @@ fun DynamicIslandOverlay(
 
             // BOLINHA LATERAL (MODO SPLIT — 2 ATIVIDADES AO MESMO TEMPO)
             AnimatedVisibility(
-                visible = state.mode == IslandMode.SPLIT && state.secondary != null,
+                visible = isSplit,
                 enter = scaleIn(spring(dampingRatio = 0.7f)) + fadeIn(),
                 exit = scaleOut() + fadeOut()
             ) {
                 state.secondary?.let { secondary ->
-                    Box(
-                        modifier = Modifier
-                            .size(minPillHeightDp)
-                            .clip(CircleShape)
-                            .background(IslandBlack)
-                            .border(1.dp, IslandBorder, CircleShape)
-                            .clickable { IslandStateManager.swapPrimaryAndSecondary() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        SecondaryBubbleIcon(secondary)
+                    Row {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(minPillHeightDp)
+                                .clip(CircleShape)
+                                .background(IslandBlack)
+                                .border(1.dp, IslandBorder, CircleShape)
+                                .clickable { IslandStateManager.swapPrimaryAndSecondary() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            SecondaryBubbleIcon(secondary)
+                        }
                     }
                 }
             }

@@ -112,11 +112,12 @@ object IslandStateManager {
 
     private fun recomputeState(keepExpandedIfSame: Boolean) {
         val now = System.currentTimeMillis()
-        // Remove expirados
+        // Remove expirados (alertas, notificações e timers regressivos finalizados)
         activities.entries.removeIf { (_, act) ->
             when (act) {
                 is IslandActivity.TransientAlert -> act.expiresAtMs <= now
                 is IslandActivity.NotificationBanner -> act.expiresAtMs <= now
+                is IslandActivity.TimerActivity -> act.isCountDown && (act.baseTimeMs + 3000L) <= now
                 else -> false
             }
         }
@@ -151,6 +152,7 @@ object IslandStateManager {
             when (act) {
                 is IslandActivity.TransientAlert -> act.expiresAtMs
                 is IslandActivity.NotificationBanner -> act.expiresAtMs
+                is IslandActivity.TimerActivity -> if (act.isCountDown) act.baseTimeMs + 3000L else null
                 else -> null
             }
         }.minOrNull() ?: return
