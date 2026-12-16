@@ -114,6 +114,10 @@ fun DynamicIslandOverlay(
         state.cutout.heightPx.coerceAtLeast(64).toDp()
     }.coerceIn(32.dp, 40.dp)
 
+    val cameraDeadZoneDp: Dp = with(density) {
+        state.cutout.widthPx.coerceAtLeast(76).toDp()
+    }.coerceIn(36.dp, 46.dp)
+
     val cornerRadius by animateDpAsState(
         targetValue = if (state.mode == IslandMode.EXPANDED) 32.dp else 24.dp,
         animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
@@ -189,11 +193,13 @@ fun DynamicIslandOverlay(
                     when (state.mode) {
                         IslandMode.EXPANDED -> ExpandedContent(
                             activity = primary,
+                            cameraClearanceDp = (minPillHeightDp - 10.dp).coerceAtLeast(24.dp),
                             onRequestKeyboardFocus = onRequestKeyboardFocus
                         )
                         IslandMode.COMPACT, IslandMode.SPLIT -> CompactContent(
                             activity = primary,
                             minHeight = minPillHeightDp,
+                            cameraDeadZoneDp = cameraDeadZoneDp,
                             cameraDot = state.privacy.cameraActive,
                             micDot = state.privacy.micActive
                         )
@@ -236,7 +242,7 @@ private fun PrivacyOnlyPill(camera: Boolean, mic: Boolean, minHeight: Dp) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Spacer(modifier = Modifier.width(24.dp))
+        Spacer(modifier = Modifier.width(34.dp))
         if (camera) {
             Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(AppleGreen))
         }
@@ -250,87 +256,103 @@ private fun PrivacyOnlyPill(camera: Boolean, mic: Boolean, minHeight: Dp) {
 private fun CompactContent(
     activity: IslandActivity,
     minHeight: Dp,
+    cameraDeadZoneDp: Dp,
     cameraDot: Boolean,
     micDot: Boolean
 ) {
+    // Largura simétrica nos dois lados garante que o furo da câmera fique exatamente no meio
+    val sideSlotWidth = when (activity) {
+        is IslandActivity.NotificationBanner -> 80.dp
+        is IslandActivity.TransientAlert -> 68.dp
+        else -> 62.dp
+    }
+
     Row(
-        modifier = Modifier
-            .height(minHeight - 10.dp)
-            .widthIn(min = 148.dp, max = 260.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        modifier = Modifier.height(minHeight - 10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        // LADO ESQUERDO (Ícone / Capa)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        // LADO ESQUERDO (largura fixa = sideSlotWidth)
+        Box(
+            modifier = Modifier.width(sideSlotWidth),
+            contentAlignment = Alignment.CenterStart
         ) {
-            when (activity) {
-                is IslandActivity.MediaActivity -> {
-                    AlbumArtThumb(activity.albumArt, 22.dp)
-                }
-                is IslandActivity.CallActivity -> {
-                    Icon(Icons.Rounded.Call, contentDescription = null, tint = AppleGreen, modifier = Modifier.size(16.dp))
-                }
-                is IslandActivity.TimerActivity -> {
-                    Icon(Icons.Rounded.Timer, contentDescription = null, tint = AppleOrange, modifier = Modifier.size(16.dp))
-                }
-                is IslandActivity.LiveUpdateActivity -> {
-                    IconThumbOrFallback(activity.icon, Icons.Rounded.Notifications, AppleBlue, 18.dp)
-                }
-                is IslandActivity.NotificationBanner -> {
-                    IconThumbOrFallback(activity.icon, Icons.Rounded.Notifications, Color.White, 18.dp)
-                }
-                is IslandActivity.TransientAlert -> {
-                    AlertIcon(activity.type, 18.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                when (activity) {
+                    is IslandActivity.MediaActivity -> {
+                        AlbumArtThumb(activity.albumArt, 22.dp)
+                    }
+                    is IslandActivity.CallActivity -> {
+                        Icon(Icons.Rounded.Call, contentDescription = null, tint = AppleGreen, modifier = Modifier.size(16.dp))
+                    }
+                    is IslandActivity.TimerActivity -> {
+                        Icon(Icons.Rounded.Timer, contentDescription = null, tint = AppleOrange, modifier = Modifier.size(16.dp))
+                    }
+                    is IslandActivity.LiveUpdateActivity -> {
+                        IconThumbOrFallback(activity.icon, Icons.Rounded.Notifications, AppleBlue, 18.dp)
+                    }
+                    is IslandActivity.NotificationBanner -> {
+                        IconThumbOrFallback(activity.icon, Icons.Rounded.Notifications, Color.White, 18.dp)
+                    }
+                    is IslandActivity.TransientAlert -> {
+                        AlertIcon(activity.type, 18.dp)
+                    }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.width(34.dp)) // Espaço reservado para o furo da câmera no centro
+        // ZONA MORTA CENTRAL (exatamente sobre a câmera frontal)
+        Spacer(modifier = Modifier.width(cameraDeadZoneDp))
 
-        // LADO DIREITO (Status dinâmico)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        // LADO DIREITO (mesma largura = sideSlotWidth)
+        Box(
+            modifier = Modifier.width(sideSlotWidth),
+            contentAlignment = Alignment.CenterEnd
         ) {
-            when (activity) {
-                is IslandActivity.MediaActivity -> {
-                    AudioWaveform(isPlaying = activity.isPlaying)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                when (activity) {
+                    is IslandActivity.MediaActivity -> {
+                        AudioWaveform(isPlaying = activity.isPlaying)
+                    }
+                    is IslandActivity.CallActivity -> {
+                        LiveChronometerText(activity.startTimeMs, isCountDown = false, color = AppleGreen)
+                    }
+                    is IslandActivity.TimerActivity -> {
+                        LiveChronometerText(activity.baseTimeMs, isCountDown = activity.isCountDown, color = AppleOrange)
+                    }
+                    is IslandActivity.LiveUpdateActivity -> {
+                        val pct = if (activity.maxProgress > 0) "${(activity.progress * 100) / activity.maxProgress}%" else "•"
+                        Text(pct, color = AppleBlue, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    is IslandActivity.NotificationBanner -> {
+                        Text(
+                            activity.title,
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    is IslandActivity.TransientAlert -> {
+                        Text(
+                            activity.levelPercent?.let { "$it%" } ?: activity.title,
+                            color = alertColor(activity.type),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-                is IslandActivity.CallActivity -> {
-                    LiveChronometerText(activity.startTimeMs, isCountDown = false, color = AppleGreen)
-                }
-                is IslandActivity.TimerActivity -> {
-                    LiveChronometerText(activity.baseTimeMs, isCountDown = activity.isCountDown, color = AppleOrange)
-                }
-                is IslandActivity.LiveUpdateActivity -> {
-                    val pct = if (activity.maxProgress > 0) "${(activity.progress * 100) / activity.maxProgress}%" else "•"
-                    Text(pct, color = AppleBlue, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                }
-                is IslandActivity.NotificationBanner -> {
-                    Text(
-                        activity.title,
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 90.dp)
-                    )
-                }
-                is IslandActivity.TransientAlert -> {
-                    Text(
-                        activity.levelPercent?.let { "$it%" } ?: activity.title,
-                        color = alertColor(activity.type),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
-                }
-            }
 
-            if (cameraDot) Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(AppleGreen))
-            if (micDot) Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(AppleOrange))
+                if (cameraDot) Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(AppleGreen))
+                if (micDot) Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(AppleOrange))
+            }
         }
     }
 }
@@ -349,12 +371,13 @@ private fun SecondaryBubbleIcon(activity: IslandActivity) {
 @Composable
 private fun ExpandedContent(
     activity: IslandActivity,
+    cameraClearanceDp: Dp,
     onRequestKeyboardFocus: (Boolean) -> Unit
 ) {
     Column(
         modifier = Modifier
             .width(332.dp)
-            .padding(top = 4.dp)
+            .padding(top = cameraClearanceDp)
     ) {
         when (activity) {
             is IslandActivity.MediaActivity -> ExpandedMedia(activity)
