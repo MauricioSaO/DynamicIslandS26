@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.dynamicisland.s26"
-    compileSdk = 36
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.dynamicisland.s26"
