@@ -104,9 +104,7 @@ fun DynamicIslandOverlay(
     onRequestKeyboardFocus: (Boolean) -> Unit
 ) {
     if (state.isFullscreen) return
-    val primary = state.primary
-    val hasPrivacyOnly = primary == null && (state.privacy.cameraActive || state.privacy.micActive)
-    if (primary == null && !hasPrivacyOnly) return
+    val primary = state.primary ?: return
 
     val density = LocalDensity.current
     val topOffsetDp: Dp = with(density) { (state.cutout.topY.coerceAtLeast(10)).toDp() }
@@ -187,24 +185,20 @@ fun DynamicIslandOverlay(
                         vertical = if (state.mode == IslandMode.EXPANDED) 14.dp else 6.dp
                     )
             ) {
-                if (primary == null && hasPrivacyOnly) {
-                    PrivacyOnlyPill(state.privacy.cameraActive, state.privacy.micActive, minPillHeightDp)
-                } else if (primary != null) {
-                    when (state.mode) {
-                        IslandMode.EXPANDED -> ExpandedContent(
-                            activity = primary,
-                            cameraClearanceDp = (minPillHeightDp - 10.dp).coerceAtLeast(24.dp),
-                            onRequestKeyboardFocus = onRequestKeyboardFocus
-                        )
-                        IslandMode.COMPACT, IslandMode.SPLIT -> CompactContent(
-                            activity = primary,
-                            minHeight = minPillHeightDp,
-                            cameraDeadZoneDp = cameraDeadZoneDp,
-                            cameraDot = state.privacy.cameraActive,
-                            micDot = state.privacy.micActive
-                        )
-                        IslandMode.IDLE -> Unit
-                    }
+                when (state.mode) {
+                    IslandMode.EXPANDED -> ExpandedContent(
+                        activity = primary,
+                        cameraClearanceDp = (minPillHeightDp - 10.dp).coerceAtLeast(24.dp),
+                        onRequestKeyboardFocus = onRequestKeyboardFocus
+                    )
+                    IslandMode.COMPACT, IslandMode.SPLIT -> CompactContent(
+                        activity = primary,
+                        minHeight = minPillHeightDp,
+                        cameraDeadZoneDp = cameraDeadZoneDp,
+                        cameraDot = state.privacy.cameraActive,
+                        micDot = state.privacy.micActive
+                    )
+                    IslandMode.IDLE -> Unit
                 }
             }
 

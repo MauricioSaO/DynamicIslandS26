@@ -46,16 +46,16 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DynamicIslandS26-v1.0.1-debug
+          name: DynamicIslandS26-v1.0.2-debug
           path: app/build/outputs/apk/debug/app-debug.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.1
-          name: Dynamic Island S26+ v1.0.1 (Debug APK)
+          tag_name: v1.0.2
+          name: Dynamic Island S26+ v1.0.2 (Debug APK)
           body: |
-            Correção de alinhamento da câmera frontal (zona morta simétrica para não cortar números/textos no S26+).
+            Correção para a ilha sumir automaticamente após notificações/alertas e ao deslizar para fechar.
             Baixe o arquivo `app-debug.apk` abaixo e instale no celular.
           files: app/build/outputs/apk/debug/app-debug.apk
         env:

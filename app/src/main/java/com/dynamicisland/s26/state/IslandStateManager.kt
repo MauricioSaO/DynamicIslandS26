@@ -83,24 +83,22 @@ object IslandStateManager {
     }
 
     fun collapse() {
-        _uiState.update { current ->
-            if (current.primary == null) return@update current.copy(mode = IslandMode.IDLE)
-            val nextMode = if (current.secondary != null) IslandMode.SPLIT else IslandMode.COMPACT
-            current.copy(mode = nextMode)
+        val current = _uiState.value
+        if (current.primary == null) {
+            _uiState.update { it.copy(mode = IslandMode.IDLE) }
+            return
         }
+        val nextMode = if (current.secondary != null) IslandMode.SPLIT else IslandMode.COMPACT
+        _uiState.update { it.copy(mode = nextMode) }
+        recomputeState(keepExpandedIfSame = false)
+        scheduleTransientCleanupIfNeeded()
     }
 
     fun dismissCurrent() {
         val primary = _uiState.value.primary ?: return
-        // Não remove mídia/chamada permanentemente; apenas recolhe ou dispensa alertas/notificações
-        when (primary) {
-            is IslandActivity.NotificationBanner,
-            is IslandActivity.TransientAlert -> {
-                activities.remove(primary.id)
-                recomputeState(keepExpandedIfSame = false)
-            }
-            else -> collapse()
-        }
+        activities.remove(primary.id)
+        recomputeState(keepExpandedIfSame = false)
+        scheduleTransientCleanupIfNeeded()
     }
 
     fun swapPrimaryAndSecondary() {
@@ -160,11 +158,14 @@ object IslandStateManager {
         val delayMs = (nextExpiry - System.currentTimeMillis()).coerceAtLeast(100L)
         transientCleanupJob = scope.launch {
             delay(delayMs)
-            // Não fecha se o usuário estiver com a ilha expandida interagindo
+            if (_uiState.value.mode == IslandMode.EXPANDED) {
+                // Se o usuário ainda estiver olhando expandido, tenta novamente em 3s
+                delay(3000L)
+            }
             if (_uiState.value.mode != IslandMode.EXPANDED) {
                 recomputeState(keepExpandedIfSame = false)
-                scheduleTransientCleanupIfNeeded()
             }
+            scheduleTransientCleanupIfNeeded()
         }
     }
 }
