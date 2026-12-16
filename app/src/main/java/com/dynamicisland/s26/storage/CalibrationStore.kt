@@ -2,6 +2,7 @@ package com.dynamicisland.s26.storage
 
 import android.content.Context
 import com.dynamicisland.s26.model.CalibrationConfig
+import com.dynamicisland.s26.model.IdleStyle
 import com.dynamicisland.s26.model.IslandTheme
 
 object CalibrationStore {
@@ -11,18 +12,29 @@ object CalibrationStore {
     private const val KEY_DEAD_ZONE = "dead_zone"
     private const val KEY_PILL_HEIGHT = "pill_height"
     private const val KEY_THEME = "theme"
+    private const val KEY_IDLE_STYLE = "idle_style"
+    private const val KEY_HAPTICS = "haptics"
+    private const val KEY_AUTO_BOOT = "auto_boot"
+    private const val KEY_PRIVACY_HIDE_BODY = "privacy_hide_body"
 
     fun load(context: Context): CalibrationConfig {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val themeName = prefs.getString(KEY_THEME, IslandTheme.CLASSIC_BLACK.name)
         val theme = runCatching { IslandTheme.valueOf(themeName ?: "") }
             .getOrDefault(IslandTheme.CLASSIC_BLACK)
+        val idleName = prefs.getString(KEY_IDLE_STYLE, IdleStyle.HIDDEN.name)
+        val idleStyle = runCatching { IdleStyle.valueOf(idleName ?: "") }
+            .getOrDefault(IdleStyle.HIDDEN)
         return CalibrationConfig(
             offsetXDp = prefs.getFloat(KEY_OFFSET_X, 0f),
             offsetYDp = prefs.getFloat(KEY_OFFSET_Y, 0f),
             deadZoneDp = prefs.getFloat(KEY_DEAD_ZONE, 38f),
             pillHeightDp = prefs.getFloat(KEY_PILL_HEIGHT, 34f),
-            theme = theme
+            theme = theme,
+            idleStyle = idleStyle,
+            hapticsEnabled = prefs.getBoolean(KEY_HAPTICS, true),
+            autoStartOnBoot = prefs.getBoolean(KEY_AUTO_BOOT, true),
+            privacyHideBody = prefs.getBoolean(KEY_PRIVACY_HIDE_BODY, false)
         )
     }
 
@@ -33,6 +45,10 @@ object CalibrationStore {
             .putFloat(KEY_DEAD_ZONE, config.deadZoneDp)
             .putFloat(KEY_PILL_HEIGHT, config.pillHeightDp)
             .putString(KEY_THEME, config.theme.name)
+            .putString(KEY_IDLE_STYLE, config.idleStyle.name)
+            .putBoolean(KEY_HAPTICS, config.hapticsEnabled)
+            .putBoolean(KEY_AUTO_BOOT, config.autoStartOnBoot)
+            .putBoolean(KEY_PRIVACY_HIDE_BODY, config.privacyHideBody)
             .apply()
     }
 }

@@ -13,19 +13,31 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.view.WindowManager
+import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import com.dynamicisland.s26.model.IslandActivity
 import com.dynamicisland.s26.state.IslandStateManager
+import java.util.function.Consumer
 
-class SystemEventsMonitor(private val context: Context) {
+class SystemEventsMonitor(
+    private val context: Context,
+    private val calendarMonitor: CalendarMonitor
+) {
 
     private var isRegistered = false
     private var lastChargingState: Boolean? = null
     private var lastRingerMode: Int? = null
     private var lowBatteryWarned = false
+    private var fullBatteryWarned = false
+    private var lastBatteryPercent = 100
+    private var screenRecordCallback: Consumer<Int>? = null
 
     private val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+    private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val systemReceiver = object : BroadcastReceiver() {
@@ -34,6 +46,7 @@ class SystemEventsMonitor(private val context: Context) {
                 Intent.ACTION_BATTERY_CHANGED -> handleBatteryChanged(intent)
                 AudioManager.RINGER_MODE_CHANGED_ACTION -> handleRingerChanged()
                 BluetoothDevice.ACTION_ACL_CONNECTED -> handleBluetoothConnected(intent)
+                PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> handlePowerSaveChanged()
             }
         }
     }
@@ -72,6 +85,7 @@ class SystemEventsMonitor(private val context: Context) {
             addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
         }
         ContextCompat.registerReceiver(
             context,
@@ -84,8 +98,22 @@ class SystemEventsMonitor(private val context: Context) {
         cameraManager.registerAvailabilityCallback(cameraCallback, mainHandler)
         cameraManager.registerTorchCallback(torchCallback, mainHandler)
         audioManager.registerAudioRecordingCallback(audioRecordingCallback, mainHandler)
+
+        if (Build.VERSION.SDK_INT >= 35) {
+            registerScreenRecordingApi35()
+        }
+
         IslandStateManager.torchOffHandler = { camId ->
             runCatching { cameraManager.setTorchMode(camId, false) }
+        }
+        IslandStateManager.glanceProvider = {
+            val next = calendarMonitor.latestNextEvent
+            IslandActivity.GlanceActivity(
+                batteryPercent = lastBatteryPercent,
+                isCharging = lastChargingState == true,
+                nextEventTitle = next?.title,
+                nextEventBeginMs = next?.beginMs
+            )
         }
         isRegistered = true
     }
@@ -96,17 +124,50 @@ class SystemEventsMonitor(private val context: Context) {
         runCatching { cameraManager.unregisterAvailabilityCallback(cameraCallback) }
         runCatching { cameraManager.unregisterTorchCallback(torchCallback) }
         runCatching { audioManager.unregisterAudioRecordingCallback(audioRecordingCallback) }
+        if (Build.VERSION.SDK_INT >= 35) {
+            unregisterScreenRecordingApi35()
+        }
         IslandStateManager.torchOffHandler = null
+        IslandStateManager.glanceProvider = null
         isRegistered = false
+    }
+
+    @RequiresApi(35)
+    private fun registerScreenRecordingApi35() {
+        if (screenRecordCallback != null) return
+        val cb = Consumer<Int> { state ->
+            if (state == WindowManager.SCREEN_RECORDING_STATE_VISIBLE) {
+                IslandStateManager.upsertActivity(IslandActivity.ScreenRecordingActivity())
+            } else {
+                IslandStateManager.removeActivity("screen_recording")
+            }
+        }
+        screenRecordCallback = cb
+        runCatching {
+            val initial = windowManager.addScreenRecordingCallback(context.mainExecutor, cb)
+            if (initial == WindowManager.SCREEN_RECORDING_STATE_VISIBLE) {
+                IslandStateManager.upsertActivity(IslandActivity.ScreenRecordingActivity())
+            }
+        }
+    }
+
+    @RequiresApi(35)
+    private fun unregisterScreenRecordingApi35() {
+        screenRecordCallback?.let { cb ->
+            runCatching { windowManager.removeScreenRecordingCallback(cb) }
+        }
+        screenRecordCallback = null
     }
 
     private fun handleBatteryChanged(intent: Intent) {
         val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
         val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
             status == BatteryManager.BATTERY_STATUS_FULL
+        val isFull = status == BatteryManager.BATTERY_STATUS_FULL
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
         val percent = if (level >= 0 && scale > 0) (level * 100) / scale else return
+        lastBatteryPercent = percent
 
         val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
         val chargeType = when (plugged) {
@@ -144,6 +205,19 @@ class SystemEventsMonitor(private val context: Context) {
                 )
             )
             lowBatteryWarned = false
+            fullBatteryWarned = false
+        } else if (isFull && percent >= 100 && !fullBatteryWarned) {
+            fullBatteryWarned = true
+            IslandStateManager.upsertActivity(
+                IslandActivity.TransientAlert(
+                    id = "battery_full",
+                    type = IslandActivity.TransientAlert.AlertType.FULL_BATTERY,
+                    title = "Bateria carregada",
+                    subtitle = "100%",
+                    levelPercent = 100,
+                    expiresAtMs = System.currentTimeMillis() + 4000L
+                )
+            )
         } else if (!isCharging && percent <= 15 && !lowBatteryWarned) {
             lowBatteryWarned = true
             IslandStateManager.upsertActivity(
@@ -158,6 +232,19 @@ class SystemEventsMonitor(private val context: Context) {
             )
         }
         lastChargingState = isCharging
+    }
+
+    private fun handlePowerSaveChanged() {
+        val enabled = powerManager.isPowerSaveMode
+        IslandStateManager.upsertActivity(
+            IslandActivity.TransientAlert(
+                id = "power_save",
+                type = IslandActivity.TransientAlert.AlertType.POWER_SAVING,
+                title = if (enabled) "Economia de energia" else "Modo normal",
+                subtitle = if (enabled) "Ativada" else "Desativada",
+                expiresAtMs = System.currentTimeMillis() + 2800L
+            )
+        )
     }
 
     private fun handleRingerChanged() {

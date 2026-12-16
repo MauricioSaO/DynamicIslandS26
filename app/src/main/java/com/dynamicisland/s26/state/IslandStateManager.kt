@@ -27,15 +27,16 @@ object IslandStateManager {
     private val _uiState = MutableStateFlow(IslandUiState())
     val uiState: StateFlow<IslandUiState> = _uiState.asStateFlow()
 
-    // Callback para controlar mídia diretamente no MediaController ativo
     var mediaActionHandler: MediaActionHandler? = null
     var torchOffHandler: ((String) -> Unit)? = null
+    var glanceProvider: (() -> IslandActivity.GlanceActivity)? = null
 
     interface MediaActionHandler {
         fun playPause()
         fun next()
         fun previous()
         fun seekTo(positionMs: Long)
+        fun setVolume(percent: Int)
     }
 
     fun setServiceRunning(running: Boolean) {
@@ -76,6 +77,33 @@ object IslandStateManager {
         }
     }
 
+    fun triggerGlance() {
+        val glance = glanceProvider?.invoke() ?: return
+        upsertActivity(glance)
+        _uiState.update { it.copy(mode = IslandMode.EXPANDED, showStackPeek = false) }
+    }
+
+    fun toggleStackPeek() {
+        _uiState.update { it.copy(showStackPeek = !it.showStackPeek) }
+    }
+
+    fun focusActivity(id: String) {
+        val target = activities[id] ?: return
+        val rest = activities.values.filter { it.id != id }.sortedByDescending { it.priority }
+        _uiState.update {
+            it.copy(
+                primary = target,
+                secondary = rest.firstOrNull()?.takeIf { act ->
+                    act !is IslandActivity.TransientAlert &&
+                        act !is IslandActivity.NotificationBanner &&
+                        act !is IslandActivity.GlanceActivity
+                },
+                showStackPeek = false,
+                mode = IslandMode.EXPANDED
+            )
+        }
+    }
+
     fun toggleExpanded() {
         _uiState.update { current ->
             if (current.primary == null) return@update current
@@ -84,18 +112,18 @@ object IslandStateManager {
             } else {
                 IslandMode.EXPANDED
             }
-            current.copy(mode = nextMode)
+            current.copy(mode = nextMode, showStackPeek = false)
         }
     }
 
     fun collapse() {
         val current = _uiState.value
         if (current.primary == null) {
-            _uiState.update { it.copy(mode = IslandMode.IDLE) }
+            _uiState.update { it.copy(mode = IslandMode.IDLE, showStackPeek = false) }
             return
         }
         val nextMode = if (current.secondary != null) IslandMode.SPLIT else IslandMode.COMPACT
-        _uiState.update { it.copy(mode = nextMode) }
+        _uiState.update { it.copy(mode = nextMode, showStackPeek = false) }
         recomputeState(keepExpandedIfSame = false)
         scheduleTransientCleanupIfNeeded()
     }
@@ -103,6 +131,7 @@ object IslandStateManager {
     fun dismissCurrent() {
         val primary = _uiState.value.primary ?: return
         activities.remove(primary.id)
+        _uiState.update { it.copy(showStackPeek = false) }
         recomputeState(keepExpandedIfSame = false)
         scheduleTransientCleanupIfNeeded()
     }
@@ -127,11 +156,11 @@ object IslandStateManager {
 
     private fun recomputeState(keepExpandedIfSame: Boolean) {
         val now = System.currentTimeMillis()
-        // Remove expirados (alertas, notificações e timers regressivos finalizados)
         activities.entries.removeIf { (_, act) ->
             when (act) {
                 is IslandActivity.TransientAlert -> act.expiresAtMs <= now
                 is IslandActivity.NotificationBanner -> act.expiresAtMs <= now
+                is IslandActivity.GlanceActivity -> act.expiresAtMs <= now
                 is IslandActivity.TimerActivity -> act.isCountDown && (act.baseTimeMs + 3000L) <= now
                 else -> false
             }
@@ -140,8 +169,9 @@ object IslandStateManager {
         val sorted = activities.values.sortedByDescending { it.priority }
         val primary = sorted.firstOrNull()
         val secondary = sorted.getOrNull(1)?.takeIf {
-            // Só mostra bolinha lateral para atividades contínuas (não para alertas passageiros)
-            it !is IslandActivity.TransientAlert && it !is IslandActivity.NotificationBanner
+            it !is IslandActivity.TransientAlert &&
+                it !is IslandActivity.NotificationBanner &&
+                it !is IslandActivity.GlanceActivity
         }
 
         _uiState.update { current ->
@@ -156,7 +186,9 @@ object IslandStateManager {
             current.copy(
                 mode = mode,
                 primary = primary,
-                secondary = secondary
+                secondary = secondary,
+                allActivities = sorted,
+                showStackPeek = if (primary == null) false else current.showStackPeek
             )
         }
     }
@@ -167,6 +199,7 @@ object IslandStateManager {
             when (act) {
                 is IslandActivity.TransientAlert -> act.expiresAtMs
                 is IslandActivity.NotificationBanner -> act.expiresAtMs
+                is IslandActivity.GlanceActivity -> act.expiresAtMs
                 is IslandActivity.TimerActivity -> if (act.isCountDown) act.baseTimeMs + 3000L else null
                 else -> null
             }
@@ -176,7 +209,6 @@ object IslandStateManager {
         transientCleanupJob = scope.launch {
             delay(delayMs)
             if (_uiState.value.mode == IslandMode.EXPANDED) {
-                // Se o usuário ainda estiver olhando expandido, tenta novamente em 3s
                 delay(3000L)
             }
             if (_uiState.value.mode != IslandMode.EXPANDED) {

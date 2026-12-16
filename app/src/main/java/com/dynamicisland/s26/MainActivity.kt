@@ -13,6 +13,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -56,6 +58,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dynamicisland.s26.model.CalibrationConfig
+import com.dynamicisland.s26.model.IdleStyle
 import com.dynamicisland.s26.model.IslandActivity
 import com.dynamicisland.s26.model.IslandTheme
 import com.dynamicisland.s26.service.IslandNotificationListener
@@ -86,6 +89,12 @@ private fun SetupScreen() {
     var hasOverlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var hasNotifAccess by remember { mutableStateOf(isNotificationServiceEnabled(context)) }
     var hasRuntimePerms by remember { mutableStateOf(checkRuntimePermissions(context)) }
+    var hasCalendarPerm by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
     var showCalibration by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -96,6 +105,8 @@ private fun SetupScreen() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
         hasRuntimePerms = checkRuntimePermissions(context)
+        hasCalendarPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) ==
+            PackageManager.PERMISSION_GRANTED
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -104,6 +115,8 @@ private fun SetupScreen() {
                 hasOverlay = Settings.canDrawOverlays(context)
                 hasNotifAccess = isNotificationServiceEnabled(context)
                 hasRuntimePerms = checkRuntimePermissions(context)
+                hasCalendarPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) ==
+                    PackageManager.PERMISSION_GRANTED
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -170,6 +183,15 @@ private fun SetupScreen() {
             }
         )
 
+        PermissionCard(
+            title = "4. Calendário (Opcional)",
+            subtitle = "Mostra reuniões e eventos próximos na ilha e no Glance.",
+            granted = hasCalendarPerm,
+            onClick = {
+                permLauncher.launch(arrayOf(Manifest.permission.READ_CALENDAR))
+            }
+        )
+
         Spacer(modifier = Modifier.height(4.dp))
 
         val ready = hasOverlay && hasNotifAccess
@@ -200,26 +222,61 @@ private fun SetupScreen() {
             )
         }
 
-        // TEMA E CALIBRAÇÃO DA CÂMERA
+        // TEMA, REPOUSO, COMPORTAMENTO E CALIBRAÇÃO
         Card(
             colors = CardDefaults.cardColors(containerColor = Color(0xFF16161A)),
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
+            val cal = uiState.calibration
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Tema da Ilha", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     IslandTheme.entries.forEach { theme ->
                         FilterChip(
-                            selected = uiState.calibration.theme == theme,
+                            selected = cal.theme == theme,
                             onClick = {
-                                val updated = uiState.calibration.copy(theme = theme)
+                                val updated = cal.copy(theme = theme)
                                 IslandStateManager.updateCalibration(updated)
                                 CalibrationStore.save(context, updated)
                             },
                             label = { Text(theme.label) }
                         )
                     }
+                }
+
+                Text("Modo em repouso (sem atividade)", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IdleStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = cal.idleStyle == style,
+                            onClick = {
+                                val updated = cal.copy(idleStyle = style)
+                                IslandStateManager.updateCalibration(updated)
+                                CalibrationStore.save(context, updated)
+                            },
+                            label = { Text(style.label) }
+                        )
+                    }
+                }
+
+                ToggleRow("Vibração háptica nos gestos", cal.hapticsEnabled) {
+                    val updated = cal.copy(hapticsEnabled = it)
+                    IslandStateManager.updateCalibration(updated)
+                    CalibrationStore.save(context, updated)
+                }
+                ToggleRow("Ativar ao ligar o celular", cal.autoStartOnBoot) {
+                    val updated = cal.copy(autoStartOnBoot = it)
+                    IslandStateManager.updateCalibration(updated)
+                    CalibrationStore.save(context, updated)
+                }
+                ToggleRow("Privacidade (ocultar texto de msgs)", cal.privacyHideBody) {
+                    val updated = cal.copy(privacyHideBody = it)
+                    IslandStateManager.updateCalibration(updated)
+                    CalibrationStore.save(context, updated)
                 }
 
                 Row(
@@ -371,7 +428,48 @@ private fun SetupScreen() {
                     Text("Entrega 72%")
                 }
             }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { IslandStateManager.triggerGlance() },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Glance")
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        IslandStateManager.upsertActivity(
+                            IslandActivity.CalendarActivity(
+                                id = "demo_cal",
+                                title = "Daily ZeloHora",
+                                location = "Google Meet",
+                                beginMs = System.currentTimeMillis() + 600_000L,
+                                endMs = System.currentTimeMillis() + 2400_000L
+                            )
+                        )
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Reunião")
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun ToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = Color(0xFFD4D4D8), fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

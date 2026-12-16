@@ -3,10 +3,9 @@ package com.dynamicisland.s26.model
 import android.app.PendingIntent
 import android.app.RemoteInput
 import android.graphics.Bitmap
-import android.graphics.drawable.Drawable
 
 enum class IslandMode {
-    IDLE,       // Apenas o recorte da câmera (invisível / sem overlay visível)
+    IDLE,       // Repouso (oculta, disco na câmera ou pílula discreta)
     COMPACT,    // Pílula única ao redor da câmera
     SPLIT,      // Pílula principal + bolinha lateral (2 atividades simultâneas)
     EXPANDED    // Card completo expandido com controles e ações
@@ -21,7 +20,15 @@ enum class RingerModeType {
 enum class IslandTheme(val label: String) {
     CLASSIC_BLACK("Clássico"),
     GLASS("Glass"),
-    SAMSUNG("Samsung")
+    SAMSUNG("Samsung"),
+    MINIMAL("Minimal"),
+    RGB_GAMING("RGB")
+}
+
+enum class IdleStyle(val label: String) {
+    HIDDEN("Oculta"),
+    CAMERA_DISC("Disco"),
+    TINY_PILL("Pílula")
 }
 
 data class CalibrationConfig(
@@ -29,7 +36,11 @@ data class CalibrationConfig(
     val offsetYDp: Float = 0f,
     val deadZoneDp: Float = 38f,
     val pillHeightDp: Float = 34f,
-    val theme: IslandTheme = IslandTheme.CLASSIC_BLACK
+    val theme: IslandTheme = IslandTheme.CLASSIC_BLACK,
+    val idleStyle: IdleStyle = IdleStyle.HIDDEN,
+    val hapticsEnabled: Boolean = true,
+    val autoStartOnBoot: Boolean = true,
+    val privacyHideBody: Boolean = false
 )
 
 data class RemoteReplyAction(
@@ -79,12 +90,22 @@ sealed interface IslandActivity {
 
         enum class AlertType {
             CHARGING,
+            FULL_BATTERY,
             LOW_BATTERY,
+            POWER_SAVING,
             BLUETOOTH_CONNECTED,
             RINGER_SILENT,
             RINGER_VIBRATE,
-            RINGER_NORMAL
+            RINGER_NORMAL,
+            SCREENSHOT
         }
+    }
+
+    data class ScreenRecordingActivity(
+        override val id: String = "screen_recording",
+        val startTimeMs: Long = System.currentTimeMillis()
+    ) : IslandActivity {
+        override val priority: Int = 85
     }
 
     data class NotificationBanner(
@@ -124,6 +145,17 @@ sealed interface IslandActivity {
         override val priority: Int = 68
     }
 
+    data class CalendarActivity(
+        override val id: String,
+        val title: String,
+        val location: String,
+        val beginMs: Long,
+        val endMs: Long,
+        override val contentIntent: PendingIntent? = null
+    ) : IslandActivity {
+        override val priority: Int = 66
+    }
+
     data class TorchActivity(
         override val id: String = "torch_active",
         val cameraId: String
@@ -155,9 +187,21 @@ sealed interface IslandActivity {
         val positionMs: Long = 0L,
         val durationMs: Long = 0L,
         val audioOutputName: String = "Alto-falante",
+        val volumePercent: Int = 50,
         override val contentIntent: PendingIntent? = null
     ) : IslandActivity {
         override val priority: Int = 50
+    }
+
+    data class GlanceActivity(
+        override val id: String = "glance_summary",
+        val batteryPercent: Int,
+        val isCharging: Boolean,
+        val nextEventTitle: String? = null,
+        val nextEventBeginMs: Long? = null,
+        val expiresAtMs: Long = System.currentTimeMillis() + 6000L
+    ) : IslandActivity {
+        override val priority: Int = 40
     }
 }
 
@@ -170,6 +214,8 @@ data class IslandUiState(
     val mode: IslandMode = IslandMode.IDLE,
     val primary: IslandActivity? = null,
     val secondary: IslandActivity? = null,
+    val allActivities: List<IslandActivity> = emptyList(),
+    val showStackPeek: Boolean = false,
     val privacy: PrivacyIndicators = PrivacyIndicators(),
     val isFullscreen: Boolean = false,
     val cutout: CutoutGeometry = CutoutGeometry(),

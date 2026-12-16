@@ -76,6 +76,14 @@ class IslandNotificationListener : NotificationListenerService() {
             override fun seekTo(positionMs: Long) {
                 activeMediaController?.transportControls?.seekTo(positionMs)
             }
+
+            override fun setVolume(percent: Int) {
+                val am = audioManager ?: return
+                val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                val target = ((percent.coerceIn(0, 100) / 100f) * max).toInt()
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+                publishMediaState()
+            }
         }
 
         // Processa notificações já ativas ao conectar
@@ -217,12 +225,13 @@ class IslandNotificationListener : NotificationListenerService() {
             )
         }
 
+        val hideBody = IslandStateManager.uiState.value.calibration.privacyHideBody
         IslandStateManager.upsertActivity(
             IslandActivity.NotificationBanner(
                 id = "notif_${sbn.key}",
                 appName = appName,
                 title = title.ifBlank { appName },
-                text = text,
+                text = if (hideBody) "Conteúdo oculto (privacidade)" else text,
                 icon = iconBitmap,
                 replyAction = replyAction,
                 contentIntent = notification.contentIntent
@@ -273,6 +282,10 @@ class IslandNotificationListener : NotificationListenerService() {
         val art = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
         val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+        val volPct = audioManager?.let { am ->
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            (am.getStreamVolume(AudioManager.STREAM_MUSIC) * 100) / max
+        } ?: 50
 
         IslandStateManager.upsertActivity(
             IslandActivity.MediaActivity(
@@ -284,6 +297,7 @@ class IslandNotificationListener : NotificationListenerService() {
                 positionMs = state.position.coerceAtLeast(0L),
                 durationMs = duration.coerceAtLeast(0L),
                 audioOutputName = getCurrentAudioOutputName(),
+                volumePercent = volPct,
                 contentIntent = controller.sessionActivity
             )
         )
