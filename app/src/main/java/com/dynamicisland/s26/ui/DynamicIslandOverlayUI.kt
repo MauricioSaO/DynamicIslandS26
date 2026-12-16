@@ -359,9 +359,9 @@ private fun CompactContent(
     micDot: Boolean
 ) {
     val sideSlotWidth = when (activity) {
-        is IslandActivity.NotificationBanner -> 80.dp
-        is IslandActivity.TransientAlert -> 68.dp
-        else -> 62.dp
+        is IslandActivity.NotificationBanner -> 68.dp
+        is IslandActivity.TransientAlert -> 54.dp
+        else -> 46.dp
     }
 
     Row(

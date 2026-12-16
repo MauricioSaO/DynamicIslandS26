@@ -38,7 +38,7 @@ class SystemEventsMonitor(
         private set
     private var screenRecordCallback: Consumer<Int>? = null
     private val powerHistory = ArrayDeque<Float>()
-    private var lastTorchCameraId: String? = null
+    private val activeTorchIds = mutableSetOf<String>()
 
     private val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -70,7 +70,7 @@ class SystemEventsMonitor(
     private val torchCallback = object : CameraManager.TorchCallback() {
         override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
             if (enabled) {
-                lastTorchCameraId = cameraId
+                activeTorchIds.add(cameraId)
                 val (level, maxLevel, supported) = queryTorchStrength(cameraId)
                 IslandStateManager.upsertActivity(
                     IslandActivity.TorchActivity(
@@ -81,13 +81,15 @@ class SystemEventsMonitor(
                     )
                 )
             } else {
-                lastTorchCameraId = null
-                IslandStateManager.removeActivity("torch_active")
+                activeTorchIds.remove(cameraId)
+                if (activeTorchIds.isEmpty()) {
+                    IslandStateManager.removeActivity("torch_active")
+                }
             }
         }
 
         override fun onTorchStrengthLevelChanged(cameraId: String, newStrengthLevel: Int) {
-            if (lastTorchCameraId == cameraId) {
+            if (cameraId in activeTorchIds) {
                 val (_, maxLevel, supported) = queryTorchStrength(cameraId)
                 IslandStateManager.upsertActivity(
                     IslandActivity.TorchActivity(

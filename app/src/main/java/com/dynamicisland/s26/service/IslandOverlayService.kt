@@ -163,9 +163,9 @@ class IslandOverlayService :
         val cutout = metrics.windowInsets
             .getInsetsIgnoringVisibility(WindowInsets.Type.displayCutout())
         val displayCutout = metrics.windowInsets.displayCutout
-        val rect = displayCutout?.boundingRectTop
+        val rect = displayCutout?.boundingRects?.firstOrNull() ?: displayCutout?.boundingRectTop
 
-        val topY = rect?.top?.takeIf { it >= 0 } ?: 18
+        val topY = rect?.top?.takeIf { it > 4 } ?: 20
         val heightPx = rect?.height()?.takeIf { it > 0 } ?: cutout.top.coerceAtLeast(68)
         val widthPx = rect?.width()?.takeIf { it > 0 } ?: 72
         val centerX = rect?.centerX() ?: (metrics.bounds.width() / 2)

@@ -46,21 +46,19 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DynamicIslandS26-v1.3.0-debug
+          name: DynamicIslandS26-v1.3.1-debug
           path: app/build/outputs/apk/debug/app-debug.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.3.0
-          name: Dynamic Island S26+ v1.3.0 (Debug APK)
+          tag_name: v1.3.1
+          name: Dynamic Island S26+ v1.3.1 (Debug APK)
           body: |
-            Pacote completo v1.3.0 (Paridade + Now Bar):
-            - Timers & Cronômetro próprios (com voltas, pausa e cancelamento na ilha)
-            - Now Bar integrada: Esportes ao vivo, Samsung Health, Gravador de Voz e Não Perturbe
-            - Delivery & Corridas (Uber, 99, iFood, Rappi)
-            - Monitor de Print (miniatura + Compartilhar/Abrir) e Monitor de Sistema (Rede, RAM, °C)
-            - Filtro de Apps (silenciar apps específicos)
+            Correções visuais e de detecção v1.3.1:
+            - Corrige detecção da Lanterna em aparelhos com múltiplas câmeras (S26+)
+            - Pílula compacta mais justa ao redor da câmera sem invadir ícones da barra de status
+            - Centralização vertical ajustada na lente frontal
             Baixe o arquivo `app-debug.apk` abaixo e instale no celular.
           files: app/build/outputs/apk/debug/app-debug.apk
         env:
