@@ -48,6 +48,18 @@ class SystemEventsMonitor(private val context: Context) {
         }
     }
 
+    private val torchCallback = object : CameraManager.TorchCallback() {
+        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+            if (enabled) {
+                IslandStateManager.upsertActivity(
+                    IslandActivity.TorchActivity(cameraId = cameraId)
+                )
+            } else {
+                IslandStateManager.removeActivity("torch_active")
+            }
+        }
+    }
+
     private val audioRecordingCallback = object : AudioManager.AudioRecordingCallback() {
         override fun onRecordingConfigChanged(configs: MutableList<android.media.AudioRecordingConfiguration>?) {
             IslandStateManager.updatePrivacy(micActive = !configs.isNullOrEmpty())
@@ -70,7 +82,11 @@ class SystemEventsMonitor(private val context: Context) {
 
         lastRingerMode = audioManager.ringerMode
         cameraManager.registerAvailabilityCallback(cameraCallback, mainHandler)
+        cameraManager.registerTorchCallback(torchCallback, mainHandler)
         audioManager.registerAudioRecordingCallback(audioRecordingCallback, mainHandler)
+        IslandStateManager.torchOffHandler = { camId ->
+            runCatching { cameraManager.setTorchMode(camId, false) }
+        }
         isRegistered = true
     }
 
@@ -78,7 +94,9 @@ class SystemEventsMonitor(private val context: Context) {
         if (!isRegistered) return
         runCatching { context.unregisterReceiver(systemReceiver) }
         runCatching { cameraManager.unregisterAvailabilityCallback(cameraCallback) }
+        runCatching { cameraManager.unregisterTorchCallback(torchCallback) }
         runCatching { audioManager.unregisterAudioRecordingCallback(audioRecordingCallback) }
+        IslandStateManager.torchOffHandler = null
         isRegistered = false
     }
 

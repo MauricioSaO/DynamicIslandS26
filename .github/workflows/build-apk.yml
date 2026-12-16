@@ -46,16 +46,16 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DynamicIslandS26-v1.0.3-debug
+          name: DynamicIslandS26-v1.0.4-debug
           path: app/build/outputs/apk/debug/app-debug.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.3
-          name: Dynamic Island S26+ v1.0.3 (Debug APK)
+          tag_name: v1.0.4
+          name: Dynamic Island S26+ v1.0.4 (Debug APK)
           body: |
-            Pílula principal sempre centralizada na câmera mesmo no modo Split (2 atividades) e remoção automática de timers regressivos ao zerar.
+            Estilo One UI 9.5: toque simples para expandir, deslizar para alternar atividades, indicador de Lanterna com botão Desligar e bordas luminosas.
             Baixe o arquivo `app-debug.apk` abaixo e instale no celular.
           files: app/build/outputs/apk/debug/app-debug.apk
         env:

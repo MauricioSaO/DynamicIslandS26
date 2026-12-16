@@ -48,8 +48,10 @@ import androidx.compose.material.icons.rounded.BluetoothConnected
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
@@ -130,6 +132,12 @@ fun DynamicIslandOverlay(
     }
 
     val isSplit = state.mode == IslandMode.SPLIT && state.secondary != null
+    val activeBorderColor = when (primary) {
+        is IslandActivity.TorchActivity -> AppleOrange.copy(alpha = 0.55f)
+        is IslandActivity.CallActivity -> AppleGreen.copy(alpha = 0.55f)
+        is IslandActivity.TransientAlert -> alertColor(primary.type).copy(alpha = 0.55f)
+        else -> IslandBorder
+    }
 
     Box(
         modifier = Modifier
@@ -150,40 +158,33 @@ fun DynamicIslandOverlay(
                 modifier = Modifier
                     .animateContentSize(
                         animationSpec = spring(
-                            dampingRatio = 0.72f,
+                            dampingRatio = 0.68f,
                             stiffness = Spring.StiffnessMediumLow
                         )
                     )
                     .clip(RoundedCornerShape(cornerRadius))
                     .background(IslandBlack)
-                    .border(1.dp, IslandBorder, RoundedCornerShape(cornerRadius))
-                    .pointerInput(state.mode, primary.id) {
+                    .border(1.2.dp, activeBorderColor, RoundedCornerShape(cornerRadius))
+                    .pointerInput(state.mode, primary.id, isSplit) {
                         var totalDrag = 0f
                         detectHorizontalDragGestures(
                             onDragStart = { totalDrag = 0f },
                             onHorizontalDrag = { _, dragAmount -> totalDrag += dragAmount },
                             onDragEnd = {
-                                if (abs(totalDrag) > 80f) {
-                                    IslandStateManager.dismissCurrent()
+                                if (abs(totalDrag) > 65f) {
+                                    IslandStateManager.swipeHorizontal()
                                 }
                             }
                         )
                     }
                     .combinedClickable(
                         onClick = {
-                            if (state.mode == IslandMode.EXPANDED) {
-                                IslandStateManager.collapse()
-                            } else {
-                                val intent = primary.contentIntent
-                                if (intent != null) {
-                                    runCatching { intent.send() }
-                                } else {
-                                    IslandStateManager.toggleExpanded()
-                                }
-                            }
+                            // Estilo One UI 9.5: toque simples expande/recolhe
+                            IslandStateManager.toggleExpanded()
                         },
                         onLongClick = {
-                            IslandStateManager.toggleExpanded()
+                            // Segurar abre o aplicativo de origem diretamente
+                            primary.contentIntent?.let { runCatching { it.send() } }
                         }
                     )
                     .padding(
@@ -302,6 +303,9 @@ private fun CompactContent(
                     is IslandActivity.TransientAlert -> {
                         AlertIcon(activity.type, 18.dp)
                     }
+                    is IslandActivity.TorchActivity -> {
+                        Icon(Icons.Rounded.FlashlightOn, contentDescription = null, tint = AppleOrange, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }
@@ -351,6 +355,9 @@ private fun CompactContent(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    is IslandActivity.TorchActivity -> {
+                        Text("Ativa", color = AppleOrange, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
 
                 if (cameraDot) Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(AppleGreen))
@@ -367,6 +374,7 @@ private fun SecondaryBubbleIcon(activity: IslandActivity) {
         is IslandActivity.CallActivity -> Icon(Icons.Rounded.Call, null, tint = AppleGreen, modifier = Modifier.size(16.dp))
         is IslandActivity.TimerActivity -> Icon(Icons.Rounded.Timer, null, tint = AppleOrange, modifier = Modifier.size(16.dp))
         is IslandActivity.LiveUpdateActivity -> IconThumbOrFallback(activity.icon, Icons.Rounded.Notifications, AppleBlue, 18.dp)
+        is IslandActivity.TorchActivity -> Icon(Icons.Rounded.FlashlightOn, null, tint = AppleOrange, modifier = Modifier.size(16.dp))
         else -> Icon(Icons.Rounded.Notifications, null, tint = Color.White, modifier = Modifier.size(16.dp))
     }
 }
@@ -389,7 +397,82 @@ private fun ExpandedContent(
             is IslandActivity.LiveUpdateActivity -> ExpandedLiveUpdate(activity)
             is IslandActivity.NotificationBanner -> ExpandedNotification(activity, onRequestKeyboardFocus)
             is IslandActivity.TransientAlert -> ExpandedAlert(activity)
+            is IslandActivity.TorchActivity -> ExpandedTorch(activity)
         }
+
+        // Barra inferior discreta para abrir o app ou dispensar o card
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            activity.contentIntent?.let { intent ->
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF1F1F24))
+                        .clickable {
+                            runCatching { intent.send() }
+                            IslandStateManager.collapse()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(Icons.Rounded.OpenInNew, null, tint = Color.White, modifier = Modifier.size(13.dp))
+                    Text("Abrir", color = Color.White, fontSize = 11.sp)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF1F1F24))
+                    .clickable { IslandStateManager.dismissCurrent() }
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(Icons.Rounded.Close, null, tint = Color(0xFFA1A1AA), modifier = Modifier.size(13.dp))
+                Text("Fechar", color = Color(0xFFA1A1AA), fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpandedTorch(torch: IslandActivity.TorchActivity) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier.size(40.dp).clip(CircleShape).background(AppleOrange.copy(alpha = 0.2f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.FlashlightOn, null, tint = AppleOrange, modifier = Modifier.size(22.dp))
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+                Text("Lanterna ligada", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text("Galaxy S26+", color = Color(0xFFA1A1AA), fontSize = 12.sp)
+            }
+        }
+        Text(
+            text = "Desligar",
+            color = Color.Black,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(AppleOrange)
+                .clickable { IslandStateManager.torchOffHandler?.invoke(torch.cameraId) }
+                .padding(horizontal = 14.dp, vertical = 7.dp)
+        )
     }
 }
 

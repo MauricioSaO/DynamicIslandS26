@@ -110,6 +110,13 @@ sealed interface IslandActivity {
         override val priority: Int = 60
     }
 
+    data class TorchActivity(
+        override val id: String = "torch_active",
+        val cameraId: String
+    ) : IslandActivity {
+        override val priority: Int = 65
+    }
+
     data class MediaActivity(
         override val id: String = "media_session",
         val packageName: String,

@@ -28,6 +28,7 @@ object IslandStateManager {
 
     // Callback para controlar mídia diretamente no MediaController ativo
     var mediaActionHandler: MediaActionHandler? = null
+    var torchOffHandler: ((String) -> Unit)? = null
 
     interface MediaActionHandler {
         fun playPause()
@@ -99,6 +100,15 @@ object IslandStateManager {
         activities.remove(primary.id)
         recomputeState(keepExpandedIfSame = false)
         scheduleTransientCleanupIfNeeded()
+    }
+
+    fun swipeHorizontal() {
+        val current = _uiState.value
+        if (current.secondary != null) {
+            swapPrimaryAndSecondary()
+        } else {
+            dismissCurrent()
+        }
     }
 
     fun swapPrimaryAndSecondary() {
