@@ -29,6 +29,7 @@ import com.dynamicisland.s26.MainActivity
 import com.dynamicisland.s26.model.CutoutGeometry
 import com.dynamicisland.s26.monitor.SystemEventsMonitor
 import com.dynamicisland.s26.state.IslandStateManager
+import com.dynamicisland.s26.storage.CalibrationStore
 import com.dynamicisland.s26.ui.DynamicIslandOverlay
 
 class IslandOverlayService :
@@ -54,6 +55,7 @@ class IslandOverlayService :
         savedStateRegistryController.performRestore(null)
         startAsForeground()
 
+        IslandStateManager.updateCalibration(CalibrationStore.load(this))
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         systemMonitor = SystemEventsMonitor(this).apply { start() }
 

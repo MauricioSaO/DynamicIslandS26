@@ -46,16 +46,16 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DynamicIslandS26-v1.0.4-debug
+          name: DynamicIslandS26-v1.0.5-debug
           path: app/build/outputs/apk/debug/app-debug.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.4
-          name: Dynamic Island S26+ v1.0.4 (Debug APK)
+          tag_name: v1.0.5
+          name: Dynamic Island S26+ v1.0.5 (Debug APK)
           body: |
-            Estilo One UI 9.5: toque simples para expandir, deslizar para alternar atividades, indicador de Lanterna com botão Desligar e bordas luminosas.
+            Temas (Clássico, Glass, Samsung), Calibração da Câmera com sliders salvos, Navegação (Maps/Waze) e Carregamento com Watts, temperatura e tempo restante.
             Baixe o arquivo `app-debug.apk` abaixo e instale no celular.
           files: app/build/outputs/apk/debug/app-debug.apk
         env:

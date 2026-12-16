@@ -28,13 +28,17 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,14 +55,18 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.dynamicisland.s26.model.CalibrationConfig
 import com.dynamicisland.s26.model.IslandActivity
+import com.dynamicisland.s26.model.IslandTheme
 import com.dynamicisland.s26.service.IslandNotificationListener
 import com.dynamicisland.s26.service.IslandOverlayService
 import com.dynamicisland.s26.state.IslandStateManager
+import com.dynamicisland.s26.storage.CalibrationStore
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        IslandStateManager.updateCalibration(CalibrationStore.load(this))
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF0A0A0C)) {
@@ -78,6 +86,11 @@ private fun SetupScreen() {
     var hasOverlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var hasNotifAccess by remember { mutableStateOf(isNotificationServiceEnabled(context)) }
     var hasRuntimePerms by remember { mutableStateOf(checkRuntimePermissions(context)) }
+    var showCalibration by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        IslandStateManager.updateCalibration(CalibrationStore.load(context))
+    }
 
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -132,7 +145,7 @@ private fun SetupScreen() {
 
         PermissionCard(
             title = "2. Acesso às Notificações e Mídia",
-            subtitle = "Captura Spotify, chamadas, timers, Uber/iFood e respostas rápidas.",
+            subtitle = "Captura Spotify, chamadas, timers, Maps/Waze e respostas rápidas.",
             granted = hasNotifAccess,
             onClick = {
                 context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -187,12 +200,96 @@ private fun SetupScreen() {
             )
         }
 
+        // TEMA E CALIBRAÇÃO DA CÂMERA
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF16161A)),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Tema da Ilha", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IslandTheme.entries.forEach { theme ->
+                        FilterChip(
+                            selected = uiState.calibration.theme == theme,
+                            onClick = {
+                                val updated = uiState.calibration.copy(theme = theme)
+                                IslandStateManager.updateCalibration(updated)
+                                CalibrationStore.save(context, updated)
+                            },
+                            label = { Text(theme.label) }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Calibração da Câmera", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    TextButton(onClick = { showCalibration = !showCalibration }) {
+                        Text(if (showCalibration) "Ocultar" else "Ajustar")
+                    }
+                }
+
+                if (showCalibration) {
+                    val cal = uiState.calibration
+                    CalibrationSlider(
+                        label = "Posição horizontal (X): ${cal.offsetXDp.toInt()} dp",
+                        value = cal.offsetXDp,
+                        range = -30f..30f
+                    ) {
+                        val updated = cal.copy(offsetXDp = it)
+                        IslandStateManager.updateCalibration(updated)
+                        CalibrationStore.save(context, updated)
+                    }
+                    CalibrationSlider(
+                        label = "Posição vertical (Y): ${cal.offsetYDp.toInt()} dp",
+                        value = cal.offsetYDp,
+                        range = -15f..25f
+                    ) {
+                        val updated = cal.copy(offsetYDp = it)
+                        IslandStateManager.updateCalibration(updated)
+                        CalibrationStore.save(context, updated)
+                    }
+                    CalibrationSlider(
+                        label = "Largura da câmera: ${cal.deadZoneDp.toInt()} dp",
+                        value = cal.deadZoneDp,
+                        range = 28f..54f
+                    ) {
+                        val updated = cal.copy(deadZoneDp = it)
+                        IslandStateManager.updateCalibration(updated)
+                        CalibrationStore.save(context, updated)
+                    }
+                    CalibrationSlider(
+                        label = "Altura da pílula: ${cal.pillHeightDp.toInt()} dp",
+                        value = cal.pillHeightDp,
+                        range = 28f..44f
+                    ) {
+                        val updated = cal.copy(pillHeightDp = it)
+                        IslandStateManager.updateCalibration(updated)
+                        CalibrationStore.save(context, updated)
+                    }
+                    TextButton(
+                        onClick = {
+                            val reset = CalibrationConfig(theme = cal.theme)
+                            IslandStateManager.updateCalibration(reset)
+                            CalibrationStore.save(context, reset)
+                        }
+                    ) {
+                        Text("Resetar calibração")
+                    }
+                }
+            }
+        }
+
         if (uiState.isServiceRunning) {
             Text(
                 text = "Testes rápidos (toque para simular na ilha)",
                 fontSize = 13.sp,
                 color = Color(0xFFA1A1AA),
-                modifier = Modifier.padding(top = 8.dp)
+                modifier = Modifier.padding(top = 4.dp)
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -222,35 +319,72 @@ private fun SetupScreen() {
                                 type = IslandActivity.TransientAlert.AlertType.CHARGING,
                                 title = "Super Fast Charging",
                                 subtitle = "84%",
-                                levelPercent = 84
+                                levelPercent = 84,
+                                watts = 25.4f,
+                                temperatureC = 32.8f,
+                                timeToFullMin = 18L
                             )
                         )
                     },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Carga 84%")
+                    Text("Carga 25W")
                 }
             }
 
-            OutlinedButton(
-                onClick = {
-                    IslandStateManager.upsertActivity(
-                        IslandActivity.LiveUpdateActivity(
-                            id = "demo_live",
-                            appName = "iFood",
-                            title = "Pedido a caminho",
-                            subtitle = "Chega em 6 min • Entregador próximo",
-                            progress = 72,
-                            maxProgress = 100,
-                            isIndeterminate = false
-                        )
-                    )
-                },
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Simular Live Activity (Entrega 72%)")
+                OutlinedButton(
+                    onClick = {
+                        IslandStateManager.upsertActivity(
+                            IslandActivity.NavigationActivity(
+                                id = "demo_nav",
+                                appName = "Google Maps",
+                                instruction = "Vire à direita na Av. Paulista",
+                                distanceOrEta = "250 m"
+                            )
+                        )
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Maps")
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        IslandStateManager.upsertActivity(
+                            IslandActivity.LiveUpdateActivity(
+                                id = "demo_live",
+                                appName = "iFood",
+                                title = "Pedido a caminho",
+                                subtitle = "Chega em 6 min • Entregador próximo",
+                                progress = 72,
+                                maxProgress = 100,
+                                isIndeterminate = false
+                            )
+                        )
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Entrega 72%")
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun CalibrationSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit
+) {
+    Column {
+        Text(label, color = Color(0xFFD4D4D8), fontSize = 12.sp)
+        Slider(value = value, onValueChange = onValueChange, valueRange = range)
     }
 }
 

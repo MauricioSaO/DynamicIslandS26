@@ -160,7 +160,24 @@ class IslandNotificationListener : NotificationListenerService() {
             return
         }
 
-        // 3. Live Activities (notificações contínuas com barra de progresso: Uber, iFood, Maps, downloads)
+        // 3. Navegação (Google Maps / Waze)
+        if (sbn.isOngoing && (pkg == "com.google.android.apps.maps" || pkg == "com.waze")) {
+            if (title.isNotBlank() || text.isNotBlank()) {
+                IslandStateManager.upsertActivity(
+                    IslandActivity.NavigationActivity(
+                        id = "nav_${sbn.key}",
+                        appName = appName,
+                        instruction = title.ifBlank { text },
+                        distanceOrEta = if (title.isNotBlank()) text else "",
+                        icon = iconBitmap,
+                        contentIntent = notification.contentIntent
+                    )
+                )
+                return
+            }
+        }
+
+        // 4. Live Activities (notificações contínuas com barra de progresso: Uber, iFood, downloads)
         val maxProgress = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
         val progress = extras.getInt(Notification.EXTRA_PROGRESS, 0)
         val indeterminate = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
@@ -187,7 +204,7 @@ class IslandNotificationListener : NotificationListenerService() {
             return
         }
 
-        // 4. Notificação comum / Mensagem com resposta rápida (RemoteInput)
+        // 5. Notificação comum / Mensagem com resposta rápida (RemoteInput)
         if (title.isBlank() && text.isBlank()) return
 
         val replyAction = notification.actions?.firstNotNullOfOrNull { action ->
@@ -217,6 +234,7 @@ class IslandNotificationListener : NotificationListenerService() {
         val key = sbn?.key ?: return
         IslandStateManager.removeActivity("call_$key")
         IslandStateManager.removeActivity("timer_$key")
+        IslandStateManager.removeActivity("nav_$key")
         IslandStateManager.removeActivity("live_$key")
         IslandStateManager.removeActivity("notif_$key")
     }

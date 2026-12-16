@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
@@ -64,6 +66,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -87,6 +90,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dynamicisland.s26.model.IslandActivity
 import com.dynamicisland.s26.model.IslandMode
+import com.dynamicisland.s26.model.IslandTheme
 import com.dynamicisland.s26.model.IslandUiState
 import com.dynamicisland.s26.state.IslandStateManager
 import kotlinx.coroutines.delay
@@ -108,15 +112,13 @@ fun DynamicIslandOverlay(
     if (state.isFullscreen) return
     val primary = state.primary ?: return
 
+    val context = LocalContext.current
     val density = LocalDensity.current
-    val topOffsetDp: Dp = with(density) { (state.cutout.topY.coerceAtLeast(10)).toDp() }
-    val minPillHeightDp: Dp = with(density) {
-        state.cutout.heightPx.coerceAtLeast(64).toDp()
-    }.coerceIn(32.dp, 40.dp)
-
-    val cameraDeadZoneDp: Dp = with(density) {
-        state.cutout.widthPx.coerceAtLeast(76).toDp()
-    }.coerceIn(36.dp, 46.dp)
+    val cal = state.calibration
+    val baseTopDp: Dp = with(density) { (state.cutout.topY.coerceAtLeast(10)).toDp() }
+    val topOffsetDp: Dp = (baseTopDp + cal.offsetYDp.dp).coerceAtLeast(0.dp)
+    val minPillHeightDp: Dp = cal.pillHeightDp.dp.coerceIn(28.dp, 46.dp)
+    val cameraDeadZoneDp: Dp = cal.deadZoneDp.dp.coerceIn(28.dp, 56.dp)
 
     val cornerRadius by animateDpAsState(
         targetValue = if (state.mode == IslandMode.EXPANDED) 32.dp else 24.dp,
@@ -132,16 +134,28 @@ fun DynamicIslandOverlay(
     }
 
     val isSplit = state.mode == IslandMode.SPLIT && state.secondary != null
-    val activeBorderColor = when (primary) {
-        is IslandActivity.TorchActivity -> AppleOrange.copy(alpha = 0.55f)
-        is IslandActivity.CallActivity -> AppleGreen.copy(alpha = 0.55f)
-        is IslandActivity.TransientAlert -> alertColor(primary.type).copy(alpha = 0.55f)
+    val samsungAccent = remember(cal.theme) {
+        if (cal.theme == IslandTheme.SAMSUNG) dynamicDarkColorScheme(context).primary else AppleBlue
+    }
+    val pillBackground = when (cal.theme) {
+        IslandTheme.CLASSIC_BLACK -> IslandBlack
+        IslandTheme.GLASS -> Color(0xD6121216)
+        IslandTheme.SAMSUNG -> Color(0xFF0A0A0E)
+    }
+    val activeBorderColor = when {
+        primary is IslandActivity.TorchActivity -> AppleOrange.copy(alpha = 0.6f)
+        primary is IslandActivity.CallActivity -> AppleGreen.copy(alpha = 0.6f)
+        primary is IslandActivity.NavigationActivity -> AppleGreen.copy(alpha = 0.6f)
+        primary is IslandActivity.TransientAlert -> alertColor(primary.type).copy(alpha = 0.6f)
+        cal.theme == IslandTheme.GLASS -> Color.White.copy(alpha = 0.24f)
+        cal.theme == IslandTheme.SAMSUNG -> samsungAccent.copy(alpha = 0.65f)
         else -> IslandBorder
     }
 
     Box(
         modifier = Modifier
             .padding(top = topOffsetDp)
+            .offset(x = cal.offsetXDp.dp)
             .wrapContentCenter(),
         contentAlignment = Alignment.TopCenter
     ) {
@@ -163,7 +177,7 @@ fun DynamicIslandOverlay(
                         )
                     )
                     .clip(RoundedCornerShape(cornerRadius))
-                    .background(IslandBlack)
+                    .background(pillBackground)
                     .border(1.2.dp, activeBorderColor, RoundedCornerShape(cornerRadius))
                     .pointerInput(state.mode, primary.id, isSplit) {
                         var totalDrag = 0f
@@ -303,6 +317,9 @@ private fun CompactContent(
                     is IslandActivity.TransientAlert -> {
                         AlertIcon(activity.type, 18.dp)
                     }
+                    is IslandActivity.NavigationActivity -> {
+                        IconThumbOrFallback(activity.icon, Icons.Rounded.Navigation, AppleGreen, 18.dp)
+                    }
                     is IslandActivity.TorchActivity -> {
                         Icon(Icons.Rounded.FlashlightOn, contentDescription = null, tint = AppleOrange, modifier = Modifier.size(18.dp))
                     }
@@ -355,6 +372,16 @@ private fun CompactContent(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    is IslandActivity.NavigationActivity -> {
+                        Text(
+                            activity.distanceOrEta.ifBlank { activity.instruction },
+                            color = AppleGreen,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     is IslandActivity.TorchActivity -> {
                         Text("Ativa", color = AppleOrange, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
@@ -373,6 +400,7 @@ private fun SecondaryBubbleIcon(activity: IslandActivity) {
         is IslandActivity.MediaActivity -> AlbumArtThumb(activity.albumArt, 22.dp)
         is IslandActivity.CallActivity -> Icon(Icons.Rounded.Call, null, tint = AppleGreen, modifier = Modifier.size(16.dp))
         is IslandActivity.TimerActivity -> Icon(Icons.Rounded.Timer, null, tint = AppleOrange, modifier = Modifier.size(16.dp))
+        is IslandActivity.NavigationActivity -> Icon(Icons.Rounded.Navigation, null, tint = AppleGreen, modifier = Modifier.size(16.dp))
         is IslandActivity.LiveUpdateActivity -> IconThumbOrFallback(activity.icon, Icons.Rounded.Notifications, AppleBlue, 18.dp)
         is IslandActivity.TorchActivity -> Icon(Icons.Rounded.FlashlightOn, null, tint = AppleOrange, modifier = Modifier.size(16.dp))
         else -> Icon(Icons.Rounded.Notifications, null, tint = Color.White, modifier = Modifier.size(16.dp))
@@ -394,6 +422,7 @@ private fun ExpandedContent(
             is IslandActivity.MediaActivity -> ExpandedMedia(activity)
             is IslandActivity.CallActivity -> ExpandedCall(activity)
             is IslandActivity.TimerActivity -> ExpandedTimer(activity)
+            is IslandActivity.NavigationActivity -> ExpandedNavigation(activity)
             is IslandActivity.LiveUpdateActivity -> ExpandedLiveUpdate(activity)
             is IslandActivity.NotificationBanner -> ExpandedNotification(activity, onRequestKeyboardFocus)
             is IslandActivity.TransientAlert -> ExpandedAlert(activity)
@@ -742,24 +771,77 @@ private fun ExpandedNotification(
 }
 
 @Composable
-private fun ExpandedAlert(alert: IslandActivity.TransientAlert) {
+private fun ExpandedNavigation(nav: IslandActivity.NavigationActivity) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            AlertIcon(alert.type, 28.dp)
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-                Text(alert.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                if (alert.subtitle.isNotBlank()) {
-                    Text(alert.subtitle, color = alertColor(alert.type), fontSize = 12.sp)
-                }
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(AppleGreen.copy(alpha = 0.2f)),
+            contentAlignment = Alignment.Center
+        ) {
+            IconThumbOrFallback(nav.icon, Icons.Rounded.Navigation, AppleGreen, 26.dp)
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(nav.appName, color = AppleGreen, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                nav.instruction,
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (nav.distanceOrEta.isNotBlank()) {
+                Text(nav.distanceOrEta, color = Color(0xFFA1A1AA), fontSize = 12.sp, maxLines = 1)
             }
         }
-        alert.levelPercent?.let {
-            Text("$it%", color = alertColor(alert.type), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun ExpandedAlert(alert: IslandActivity.TransientAlert) {
+    val accent = alertColor(alert.type)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                AlertIcon(alert.type, 28.dp)
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    Text(alert.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    val extra = buildList {
+                        alert.watts?.let { add("%.1f W".format(it)) }
+                        alert.temperatureC?.let { add("%.1f°C".format(it)) }
+                        alert.timeToFullMin?.let { add("~${it}min p/ 100%") }
+                    }.joinToString(" • ")
+                    val sub = extra.ifBlank { alert.subtitle }
+                    if (sub.isNotBlank()) {
+                        Text(sub, color = accent, fontSize = 12.sp)
+                    }
+                }
+            }
+            alert.levelPercent?.let {
+                Text("$it%", color = accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        alert.levelPercent?.let { pct ->
+            LinearProgressIndicator(
+                progress = { (pct / 100f).coerceIn(0f, 1f) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(CircleShape),
+                color = accent,
+                trackColor = Color(0xFF2C2C32)
+            )
         }
     }
 }

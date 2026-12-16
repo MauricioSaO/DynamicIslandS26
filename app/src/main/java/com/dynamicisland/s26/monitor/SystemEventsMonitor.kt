@@ -116,15 +116,31 @@ class SystemEventsMonitor(private val context: Context) {
             else -> "Carregando"
         }
 
+        val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+        val currentMicroA = kotlin.math.abs(
+            batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+        )
+        val voltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
+        val watts = if (currentMicroA > 0 && voltageMv > 0) {
+            ((currentMicroA / 1_000_000f) * (voltageMv / 1_000f)).takeIf { it in 0.5f..100f }
+        } else null
+        val tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)
+        val tempC = if (tempTenths > 0) tempTenths / 10f else null
+        val remainingMs = runCatching { batteryManager.computeChargeTimeRemaining() }.getOrDefault(-1L)
+        val remainingMin = if (remainingMs > 0L) (remainingMs / 60_000L).coerceAtLeast(1L) else null
+
         if (lastChargingState != null && isCharging && lastChargingState == false) {
             IslandStateManager.upsertActivity(
                 IslandActivity.TransientAlert(
                     id = "battery_charging",
                     type = IslandActivity.TransientAlert.AlertType.CHARGING,
                     title = chargeType,
-                    subtitle = "$percent%",
+                    subtitle = remainingMin?.let { "$percent% • ~${it}min" } ?: "$percent%",
                     levelPercent = percent,
-                    expiresAtMs = System.currentTimeMillis() + 3200L
+                    watts = watts,
+                    temperatureC = tempC,
+                    timeToFullMin = remainingMin,
+                    expiresAtMs = System.currentTimeMillis() + 4200L
                 )
             )
             lowBatteryWarned = false

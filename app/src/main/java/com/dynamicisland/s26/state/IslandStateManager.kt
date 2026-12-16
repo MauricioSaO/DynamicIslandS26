@@ -1,5 +1,6 @@
 package com.dynamicisland.s26.state
 
+import com.dynamicisland.s26.model.CalibrationConfig
 import com.dynamicisland.s26.model.CutoutGeometry
 import com.dynamicisland.s26.model.IslandActivity
 import com.dynamicisland.s26.model.IslandMode
@@ -43,6 +44,10 @@ object IslandStateManager {
 
     fun updateCutout(geometry: CutoutGeometry) {
         _uiState.update { it.copy(cutout = geometry) }
+    }
+
+    fun updateCalibration(config: CalibrationConfig) {
+        _uiState.update { it.copy(calibration = config) }
     }
 
     fun setFullscreen(fullscreen: Boolean) {

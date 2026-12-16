@@ -18,6 +18,20 @@ enum class RingerModeType {
     SILENT
 }
 
+enum class IslandTheme(val label: String) {
+    CLASSIC_BLACK("Clássico"),
+    GLASS("Glass"),
+    SAMSUNG("Samsung")
+}
+
+data class CalibrationConfig(
+    val offsetXDp: Float = 0f,
+    val offsetYDp: Float = 0f,
+    val deadZoneDp: Float = 38f,
+    val pillHeightDp: Float = 34f,
+    val theme: IslandTheme = IslandTheme.CLASSIC_BLACK
+)
+
 data class RemoteReplyAction(
     val pendingIntent: PendingIntent,
     val remoteInput: RemoteInput,
@@ -56,7 +70,10 @@ sealed interface IslandActivity {
         val title: String,
         val subtitle: String = "",
         val levelPercent: Int? = null,
-        val expiresAtMs: Long = System.currentTimeMillis() + 3000L
+        val watts: Float? = null,
+        val temperatureC: Float? = null,
+        val timeToFullMin: Long? = null,
+        val expiresAtMs: Long = System.currentTimeMillis() + 3500L
     ) : IslandActivity {
         override val priority: Int = 90
 
@@ -96,6 +113,24 @@ sealed interface IslandActivity {
         override val priority: Int = 70
     }
 
+    data class NavigationActivity(
+        override val id: String,
+        val appName: String,
+        val instruction: String,
+        val distanceOrEta: String,
+        val icon: Bitmap? = null,
+        override val contentIntent: PendingIntent? = null
+    ) : IslandActivity {
+        override val priority: Int = 68
+    }
+
+    data class TorchActivity(
+        override val id: String = "torch_active",
+        val cameraId: String
+    ) : IslandActivity {
+        override val priority: Int = 65
+    }
+
     data class LiveUpdateActivity(
         override val id: String,
         val appName: String,
@@ -108,13 +143,6 @@ sealed interface IslandActivity {
         override val contentIntent: PendingIntent? = null
     ) : IslandActivity {
         override val priority: Int = 60
-    }
-
-    data class TorchActivity(
-        override val id: String = "torch_active",
-        val cameraId: String
-    ) : IslandActivity {
-        override val priority: Int = 65
     }
 
     data class MediaActivity(
@@ -145,5 +173,6 @@ data class IslandUiState(
     val privacy: PrivacyIndicators = PrivacyIndicators(),
     val isFullscreen: Boolean = false,
     val cutout: CutoutGeometry = CutoutGeometry(),
+    val calibration: CalibrationConfig = CalibrationConfig(),
     val isServiceRunning: Boolean = false
 )
