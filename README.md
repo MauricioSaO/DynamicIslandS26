@@ -17,6 +17,10 @@ App Android em **Kotlin + Jetpack Compose** para replicar a Dynamic Island do iP
 - **Fone com fio:** aviso ao conectar ou desconectar.
 - **Agenda com "Entrar":** links de Google Meet, Zoom, Teams e Webex no local ou na descrição do evento viram um botão no card.
 - **API local:** outros apps podem mostrar atividades na ilha (veja abaixo).
+- **Toque funcionando sob a barra de status:** a barra de status do sistema fica acima de overlays e engole os toques ao lado da câmera; a ilha agora tem uma faixa de toque invisível logo abaixo da barra. Toque expande, toque no card aberto abre o app, toque fora recolhe.
+- **Motor de molas:** presets Natural, Snappy, Suave e Elástico, seguindo a escala de animação do sistema.
+- **Gestos novos:** deslizar para baixo expande (e, com o card aberto, mostra todas as atividades), deslizar para cima recolhe, para o lado alterna/dispensa, compressão ao toque.
+- **Blend com One UI (opcional):** barra de status contínua com o card aberto e substituição dos pop-ups, com backup e restauração automáticos. Precisa de `adb shell pm grant com.dynamicisland.s26 android.permission.WRITE_SECURE_SETTINGS`. Desligue antes de desinstalar; se esquecer: `adb shell settings delete secure icon_blacklist` e `adb shell settings put global heads_up_notifications_enabled 1`.
 - **Gestos:** toque abre o app, toque longo expande/recolhe, deslizar horizontalmente dispensa.
 
 ## Como rodar no Galaxy S26 Plus

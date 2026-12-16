@@ -57,6 +57,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.dynamicisland.s26.animation.MotionPreset
+import com.dynamicisland.s26.blend.OneUiBlend
 import com.dynamicisland.s26.model.CalibrationConfig
 import com.dynamicisland.s26.model.IdleStyle
 import com.dynamicisland.s26.model.BluetoothKind
@@ -301,6 +303,29 @@ private fun SetupScreen() {
                     }
                 }
 
+                Text("Animação (molas)", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MotionPreset.entries.forEach { preset ->
+                        FilterChip(
+                            selected = cal.motionPreset == preset,
+                            onClick = {
+                                val updated = cal.copy(motionPreset = preset)
+                                IslandStateManager.updateCalibration(updated)
+                                CalibrationStore.save(context, updated)
+                            },
+                            label = { Text(preset.label) }
+                        )
+                    }
+                }
+                ToggleRow("Seguir velocidade de animação do sistema", cal.matchSystemAnimationSpeed) {
+                    val updated = cal.copy(matchSystemAnimationSpeed = it)
+                    IslandStateManager.updateCalibration(updated)
+                    CalibrationStore.save(context, updated)
+                }
+
                 ToggleRow("Vibração háptica nos gestos", cal.hapticsEnabled) {
                     val updated = cal.copy(hapticsEnabled = it)
                     IslandStateManager.updateCalibration(updated)
@@ -328,6 +353,26 @@ private fun SetupScreen() {
                 }
                 ToggleRow("API local (outros apps postam na ilha)", cal.localApiEnabled) {
                     val updated = cal.copy(localApiEnabled = it)
+                    IslandStateManager.updateCalibration(updated)
+                    CalibrationStore.save(context, updated)
+                }
+
+                Text("Blend com One UI", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                val blendGranted = remember { OneUiBlend.hasPermission(context) }
+                if (!blendGranted) {
+                    Text(
+                        "Precisa de uma permissão concedida uma vez pelo computador (ADB):\n${OneUiBlend.ADB_GRANT_COMMAND}",
+                        color = Color(0xFFA1A1AA),
+                        fontSize = 12.sp
+                    )
+                }
+                ToggleRow("Barra de status contínua (oculta ícones com card aberto)", cal.blendSeamlessStatusBar && blendGranted) {
+                    val updated = cal.copy(blendSeamlessStatusBar = it && blendGranted)
+                    IslandStateManager.updateCalibration(updated)
+                    CalibrationStore.save(context, updated)
+                }
+                ToggleRow("Substituir pop-ups do One UI", cal.blendReplacePopups && blendGranted) {
+                    val updated = cal.copy(blendReplacePopups = it && blendGranted)
                     IslandStateManager.updateCalibration(updated)
                     CalibrationStore.save(context, updated)
                 }

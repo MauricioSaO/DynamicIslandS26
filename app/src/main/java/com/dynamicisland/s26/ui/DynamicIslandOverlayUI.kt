@@ -1,5 +1,12 @@
 package com.dynamicisland.s26.ui
 
+import com.dynamicisland.s26.animation.IslandGestures
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import android.provider.Settings
 import android.app.RemoteInput
 import android.content.Intent
 import android.graphics.Bitmap
@@ -175,11 +182,41 @@ fun DynamicIslandOverlay(
 
     if (primary == null && cal.idleStyle == IdleStyle.HIDDEN) return
 
+    // Motor de molas: preset escolhido + escala de animação do sistema (Opções do desenvolvedor).
+    val animatorScale = remember(cal.matchSystemAnimationSpeed) {
+        if (cal.matchSystemAnimationSpeed) {
+            runCatching {
+                Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+            }.getOrDefault(1f)
+        } else 1f
+    }
+    val preset = cal.motionPreset
+    val springStiffness = preset.stiffnessFor(animatorScale)
+
     val cornerRadius by animateDpAsState(
         targetValue = if (state.mode == IslandMode.EXPANDED) 32.dp else 24.dp,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = spring(dampingRatio = preset.dampingRatio, stiffness = springStiffness),
         label = "cornerRadius"
     )
+
+    // Compressão ao toque: a ilha "afunda" levemente enquanto o dedo está sobre ela.
+    val pressSource = remember { MutableInteractionSource() }
+    val isPressed by pressSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.95f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = springStiffness * 1.6f),
+        label = "pressScale"
+    )
+
+    // Altura da faixa de toque: do fim da pílula até um pouco abaixo da barra de status.
+    val statusBarHeightDp: Dp = remember {
+        val id = context.resources.getIdentifier("status_bar_height", "dimen", "android")
+        val px = if (id > 0) context.resources.getDimensionPixelSize(id) else 0
+        with(density) { px.toDp() }
+    }
+    val pillBottomDp = topOffsetDp + minPillHeightDp
+    val touchStripDp: Dp = if (state.isFullscreen) 0.dp
+        else ((statusBarHeightDp - pillBottomDp).coerceAtLeast(0.dp) + TOUCH_STRIP_EXTRA)
 
     LaunchedEffect(state.mode) {
         if (state.mode != IslandMode.EXPANDED) {
@@ -239,94 +276,138 @@ fun DynamicIslandOverlay(
             .offset(x = cal.offsetXDp.dp),
         contentAlignment = Alignment.TopCenter
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.Top) {
             AnimatedVisibility(visible = isSplit) {
                 Spacer(modifier = Modifier.width(minPillHeightDp + 8.dp))
             }
 
-            // PÍLULA PRINCIPAL
-            Box(
+            // PÍLULA PRINCIPAL + faixa de toque.
+            // A janela da barra de status fica acima de overlays de apps e recebe os toques feitos
+            // ao lado da câmera. Por isso os gestos ficam numa coluna que inclui uma faixa
+            // invisível logo abaixo da barra de status, onde o toque chega até a ilha.
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .animateContentSize(
-                        animationSpec = spring(
-                            dampingRatio = 0.68f,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
-                    )
-                    .clip(RoundedCornerShape(cornerRadius))
-                    .background(pillBackground)
-                    .border(1.2.dp, borderBrush, RoundedCornerShape(cornerRadius))
                     .pointerInput(state.mode, primary?.id, isSplit) {
-                        var totalDrag = 0f
-                        detectHorizontalDragGestures(
-                            onDragStart = { totalDrag = 0f },
-                            onHorizontalDrag = { _, dragAmount -> totalDrag += dragAmount },
+                        val threshold = 48.dp.toPx()
+                        var dragX = 0f
+                        var dragY = 0f
+                        detectDragGestures(
+                            onDragStart = { dragX = 0f; dragY = 0f },
+                            onDrag = { change, amount ->
+                                change.consume()
+                                dragX += amount.x
+                                dragY += amount.y
+                            },
                             onDragEnd = {
-                                if (abs(totalDrag) > 65f && primary != null) {
-                                    if (cal.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    IslandStateManager.swipeHorizontal()
+                                when (IslandGestures.classify(dragX, dragY, threshold)) {
+                                    IslandGestures.Swipe.SIDEWAYS -> if (primary != null) {
+                                        if (cal.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        IslandStateManager.swipeHorizontal()
+                                    }
+                                    IslandGestures.Swipe.DOWN -> {
+                                        if (cal.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        when {
+                                            primary == null -> IslandStateManager.triggerGlance()
+                                            state.mode == IslandMode.EXPANDED -> IslandStateManager.showStackPeek()
+                                            else -> IslandStateManager.expand()
+                                        }
+                                    }
+                                    IslandGestures.Swipe.UP -> {
+                                        if (cal.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        IslandStateManager.collapse()
+                                    }
+                                    IslandGestures.Swipe.NONE -> Unit
                                 }
                             }
                         )
                     }
                     .combinedClickable(
+                        interactionSource = pressSource,
+                        indication = null,
                         onClick = {
                             if (cal.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            if (primary == null) {
-                                IslandStateManager.triggerGlance()
-                            } else {
-                                IslandStateManager.toggleExpanded()
+                            when {
+                                primary == null -> IslandStateManager.triggerGlance()
+                                // Toque na ilha compacta expande; no card aberto, abre o app da atividade.
+                                state.mode != IslandMode.EXPANDED -> IslandStateManager.expand()
+                                state.showStackPeek -> IslandStateManager.collapse()
+                                else -> {
+                                    primary.contentIntent?.let { runCatching { it.send() } }
+                                    IslandStateManager.collapse()
+                                }
                             }
                         },
                         onLongClick = {
                             if (cal.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            if (primary == null) {
-                                IslandStateManager.triggerGlance()
-                            } else {
-                                primary.contentIntent?.let { runCatching { it.send() } }
-                                    ?: IslandStateManager.toggleStackPeek()
+                            when {
+                                primary == null -> IslandStateManager.triggerGlance()
+                                state.allActivities.size > 1 -> IslandStateManager.showStackPeek()
+                                else -> IslandStateManager.toggleExpanded()
                             }
                         }
                     )
-                    .padding(
-                        horizontal = when {
-                            state.mode == IslandMode.EXPANDED -> 16.dp
-                            primary == null -> 0.dp
-                            else -> 12.dp
-                        },
-                        vertical = when {
-                            state.mode == IslandMode.EXPANDED -> 14.dp
-                            primary == null -> 0.dp
-                            else -> 6.dp
-                        }
-                    )
             ) {
-                if (primary == null) {
-                    IdleCameraPill(cal.idleStyle, cameraDeadZoneDp, minPillHeightDp)
-                } else {
-                    when (state.mode) {
-                        IslandMode.EXPANDED -> ExpandedContent(
-                            state = state,
-                            activity = primary,
-                            cameraClearanceDp = (minPillHeightDp - 10.dp).coerceAtLeast(24.dp),
-                            onRequestKeyboardFocus = onRequestKeyboardFocus
+                Box(
+                    modifier = Modifier
+                        .animateContentSize(
+                            animationSpec = spring(
+                                dampingRatio = preset.dampingRatio,
+                                stiffness = springStiffness
+                            )
                         )
-                        IslandMode.COMPACT, IslandMode.SPLIT -> CompactContent(
-                            activity = primary,
-                            minHeight = minPillHeightDp,
-                            cameraDeadZoneDp = cameraDeadZoneDp,
-                            cameraDot = state.privacy.cameraActive,
-                            micDot = state.privacy.micActive
+                        .graphicsLayer {
+                            scaleX = pressScale
+                            scaleY = pressScale
+                            transformOrigin = TransformOrigin(0.5f, 0f)
+                        }
+                        .clip(RoundedCornerShape(cornerRadius))
+                        .background(pillBackground)
+                        .border(1.2.dp, borderBrush, RoundedCornerShape(cornerRadius))
+                        .padding(
+                            horizontal = when {
+                                state.mode == IslandMode.EXPANDED -> 16.dp
+                                primary == null -> 0.dp
+                                else -> 12.dp
+                            },
+                            vertical = when {
+                                state.mode == IslandMode.EXPANDED -> 14.dp
+                                primary == null -> 0.dp
+                                else -> 6.dp
+                            }
                         )
-                        IslandMode.IDLE -> Unit
+                ) {
+                    if (primary == null) {
+                        IdleCameraPill(cal.idleStyle, cameraDeadZoneDp, minPillHeightDp)
+                    } else {
+                        when (state.mode) {
+                            IslandMode.EXPANDED -> ExpandedContent(
+                                state = state,
+                                activity = primary,
+                                cameraClearanceDp = (minPillHeightDp - 10.dp).coerceAtLeast(24.dp),
+                                onRequestKeyboardFocus = onRequestKeyboardFocus
+                            )
+                            IslandMode.COMPACT, IslandMode.SPLIT -> CompactContent(
+                                activity = primary,
+                                minHeight = minPillHeightDp,
+                                cameraDeadZoneDp = cameraDeadZoneDp,
+                                cameraDot = state.privacy.cameraActive,
+                                micDot = state.privacy.micActive
+                            )
+                            IslandMode.IDLE -> Unit
+                        }
                     }
+                }
+
+                if (touchStripDp > 0.dp && state.mode != IslandMode.EXPANDED) {
+                    Spacer(modifier = Modifier.width(TOUCH_STRIP_WIDTH).height(touchStripDp))
                 }
             }
 
             // BOLINHA LATERAL (MODO SPLIT)
             AnimatedVisibility(
                 visible = isSplit,
-                enter = scaleIn(spring(dampingRatio = 0.7f)) + fadeIn(),
+                enter = scaleIn(spring(dampingRatio = preset.dampingRatio, stiffness = springStiffness)) + fadeIn(),
                 exit = scaleOut() + fadeOut()
             ) {
                 state.secondary?.let { secondary ->
@@ -352,6 +433,9 @@ fun DynamicIslandOverlay(
         }
     }
 }
+
+private val TOUCH_STRIP_WIDTH = 150.dp
+private val TOUCH_STRIP_EXTRA = 22.dp
 
 @Composable
 private fun IdleCameraPill(style: IdleStyle, cameraDeadZoneDp: Dp, pillHeightDp: Dp) {

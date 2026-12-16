@@ -23,6 +23,11 @@
     <!-- Timers locais: aviso no segundo exato mesmo em sono profundo (opcional, o usuário concede) -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
+    <!-- Blend com One UI: concedida só por ADB (pm grant), nunca pedida pelo app -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
+
     <!-- API local: outros apps só podem postar na ilha se o usuário aprovar esta permissão -->
     <permission
         android:name="com.dynamicisland.s26.permission.POST_ISLAND_ACTIVITY"

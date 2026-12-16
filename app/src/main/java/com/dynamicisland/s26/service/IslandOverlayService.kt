@@ -10,6 +10,10 @@ import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.Build
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.widget.FrameLayout
+import com.dynamicisland.s26.model.IslandMode
 import android.view.WindowInsets
 import android.view.WindowManager
 import androidx.compose.runtime.collectAsState
@@ -26,6 +30,9 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.dynamicisland.s26.MainActivity
+import com.dynamicisland.s26.blend.OneUiBlend
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import com.dynamicisland.s26.model.CutoutGeometry
 import android.service.notification.NotificationListenerService
 import android.content.ComponentName
@@ -58,7 +65,8 @@ class IslandOverlayService :
     private lateinit var screenshotMonitor: ScreenshotMonitor
     private lateinit var statsMonitor: SystemStatsMonitor
     private lateinit var screenStateMonitor: ScreenStateMonitor
-    private var overlayView: ComposeView? = null
+    private lateinit var oneUiBlend: OneUiBlend
+    private var overlayView: View? = null
     private var layoutParams: WindowManager.LayoutParams? = null
 
     override fun onCreate() {
@@ -73,6 +81,10 @@ class IslandOverlayService :
         screenshotMonitor = ScreenshotMonitor(this).apply { start() }
         statsMonitor = SystemStatsMonitor(this) { systemMonitor.lastBatteryTempC }.apply { start() }
         screenStateMonitor = ScreenStateMonitor(this).apply { start() }
+        oneUiBlend = OneUiBlend(this).apply { recoverIfNeeded() }
+        lifecycleScope.launch {
+            IslandStateManager.uiState.collect { oneUiBlend.onStateChanged(it) }
+        }
         TimerManager.init(this)
 
         runCatching {
@@ -110,6 +122,7 @@ class IslandOverlayService :
         screenshotMonitor.stop()
         statsMonitor.stop()
         screenStateMonitor.stop()
+        oneUiBlend.restoreAll()
         overlayView?.let { runCatching { windowManager.removeView(it) } }
         overlayView = null
         internalViewModelStore.clear()
@@ -121,6 +134,7 @@ class IslandOverlayService :
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
@@ -147,8 +161,22 @@ class IslandOverlayService :
             }
         }
 
-        overlayView = composeView
-        windowManager.addView(composeView, params)
+        // Toque fora da ilha (ACTION_OUTSIDE) recolhe um card aberto, como na Dynamic Island.
+        val root = object : FrameLayout(this) {
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+                    if (IslandStateManager.uiState.value.mode == IslandMode.EXPANDED) {
+                        IslandStateManager.collapse()
+                    }
+                    return false
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+        }
+        root.addView(composeView)
+
+        overlayView = root
+        windowManager.addView(root, params)
     }
 
     private fun setOverlayFocusable(focusable: Boolean) {

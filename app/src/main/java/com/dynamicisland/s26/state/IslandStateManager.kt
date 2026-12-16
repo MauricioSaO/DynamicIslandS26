@@ -119,6 +119,21 @@ object IslandStateManager {
         }
     }
 
+    fun expand() {
+        _uiState.update { current ->
+            if (current.primary == null || current.mode == IslandMode.EXPANDED) current
+            else current.copy(mode = IslandMode.EXPANDED, showStackPeek = false)
+        }
+    }
+
+    /** Puxar para baixo um card já aberto mostra todas as atividades em andamento. */
+    fun showStackPeek() {
+        _uiState.update { current ->
+            if (current.allActivities.size < 2) current
+            else current.copy(mode = IslandMode.EXPANDED, showStackPeek = true)
+        }
+    }
+
     fun toggleExpanded() {
         _uiState.update { current ->
             if (current.primary == null) return@update current

@@ -3,6 +3,7 @@ package com.dynamicisland.s26.model
 import android.app.PendingIntent
 import android.app.RemoteInput
 import android.graphics.Bitmap
+import com.dynamicisland.s26.animation.MotionPreset
 
 enum class IslandMode {
     IDLE,       // Repouso (oculta, disco na câmera ou pílula discreta)
@@ -53,7 +54,11 @@ data class CalibrationConfig(
     val showSystemStats: Boolean = false,
     val mutedPackages: Set<String> = emptySet(),
     val hideWhenLocked: Boolean = true,
-    val localApiEnabled: Boolean = false
+    val localApiEnabled: Boolean = false,
+    val motionPreset: MotionPreset = MotionPreset.NATURAL,
+    val matchSystemAnimationSpeed: Boolean = true,
+    val blendSeamlessStatusBar: Boolean = false,
+    val blendReplacePopups: Boolean = false
 )
 
 data class RemoteReplyAction(

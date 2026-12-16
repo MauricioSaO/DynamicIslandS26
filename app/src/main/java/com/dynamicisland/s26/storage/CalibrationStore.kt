@@ -1,6 +1,7 @@
 package com.dynamicisland.s26.storage
 
 import android.content.Context
+import com.dynamicisland.s26.animation.MotionPreset
 import com.dynamicisland.s26.model.CalibrationConfig
 import com.dynamicisland.s26.model.IdleStyle
 import com.dynamicisland.s26.model.IslandTheme
@@ -20,6 +21,10 @@ object CalibrationStore {
     private const val KEY_MUTED_PACKAGES = "muted_packages"
     private const val KEY_HIDE_WHEN_LOCKED = "hide_when_locked"
     private const val KEY_LOCAL_API = "local_api_enabled"
+    private const val KEY_MOTION_PRESET = "motion_preset"
+    private const val KEY_MATCH_SYSTEM_SPEED = "match_system_speed"
+    private const val KEY_BLEND_STATUS_BAR = "blend_status_bar"
+    private const val KEY_BLEND_POPUPS = "blend_popups"
 
     fun load(context: Context): CalibrationConfig {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -43,7 +48,12 @@ object CalibrationStore {
             showSystemStats = prefs.getBoolean(KEY_SYSTEM_STATS, false),
             mutedPackages = muted,
             hideWhenLocked = prefs.getBoolean(KEY_HIDE_WHEN_LOCKED, true),
-            localApiEnabled = prefs.getBoolean(KEY_LOCAL_API, false)
+            localApiEnabled = prefs.getBoolean(KEY_LOCAL_API, false),
+            motionPreset = runCatching { MotionPreset.valueOf(prefs.getString(KEY_MOTION_PRESET, null) ?: "") }
+                .getOrDefault(MotionPreset.NATURAL),
+            matchSystemAnimationSpeed = prefs.getBoolean(KEY_MATCH_SYSTEM_SPEED, true),
+            blendSeamlessStatusBar = prefs.getBoolean(KEY_BLEND_STATUS_BAR, false),
+            blendReplacePopups = prefs.getBoolean(KEY_BLEND_POPUPS, false)
         )
     }
 
@@ -62,6 +72,10 @@ object CalibrationStore {
             .putStringSet(KEY_MUTED_PACKAGES, config.mutedPackages)
             .putBoolean(KEY_HIDE_WHEN_LOCKED, config.hideWhenLocked)
             .putBoolean(KEY_LOCAL_API, config.localApiEnabled)
+            .putString(KEY_MOTION_PRESET, config.motionPreset.name)
+            .putBoolean(KEY_MATCH_SYSTEM_SPEED, config.matchSystemAnimationSpeed)
+            .putBoolean(KEY_BLEND_STATUS_BAR, config.blendSeamlessStatusBar)
+            .putBoolean(KEY_BLEND_POPUPS, config.blendReplacePopups)
             .apply()
     }
 }
