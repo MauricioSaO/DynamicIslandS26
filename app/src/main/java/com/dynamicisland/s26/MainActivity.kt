@@ -1,5 +1,9 @@
 package com.dynamicisland.s26
 
+import com.dynamicisland.s26.util.CrashLog
+import androidx.compose.ui.text.font.FontFamily
+import android.content.ClipboardManager
+import android.content.ClipData
 import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
@@ -111,6 +115,7 @@ private fun SetupScreen() {
             ContextCompat.checkSelfPermission(context, mediaPerm) == PackageManager.PERMISSION_GRANTED
         )
     }
+    var lastCrash by remember { mutableStateOf(CrashLog.read(context)) }
     var showCalibration by remember { mutableStateOf(false) }
     var showAppFilter by remember { mutableStateOf(false) }
     val installedApps = remember(showAppFilter) {
@@ -168,6 +173,30 @@ private fun SetupScreen() {
             fontWeight = FontWeight.Bold,
             color = Color.White
         )
+        lastCrash?.let { crash ->
+            // Mostra o último erro fatal para o usuário poder copiar e enviar.
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF3A1518))) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("O app fechou com um erro", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        crash.lines().take(14).joinToString("\n"),
+                        color = Color(0xFFFFB4B4),
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("Erro Dynamic Island", crash))
+                        }) { Text("Copiar erro") }
+                        OutlinedButton(onClick = {
+                            CrashLog.clear(context)
+                            lastCrash = null
+                        }) { Text("Limpar") }
+                    }
+                }
+            }
+        }
         Text(
             text = "Configure as permissões abaixo para ativar a ilha ao redor da câmera frontal.",
             fontSize = 14.sp,
