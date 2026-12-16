@@ -40,6 +40,10 @@ object IslandStateManager {
         fun setVolume(percent: Int)
     }
 
+    /** Atividade que o usuário abriu; fica no card aberto até ele recolher ou ela sumir. */
+    @Volatile private var pinnedId: String? = null
+    @Volatile private var lastUserExpandAt = 0L
+
     fun setServiceRunning(running: Boolean) {
         _uiState.update { it.copy(isServiceRunning = running) }
     }
@@ -58,16 +62,9 @@ object IslandStateManager {
 
     /** Ao bloquear, um card aberto volta ao estado compacto para não reaparecer expandido. */
     fun setLocked(locked: Boolean) {
-        _uiState.update { state ->
-            if (!locked) return@update state.copy(isLocked = false)
-            val mode = when {
-                state.mode != IslandMode.EXPANDED -> state.mode
-                state.secondary != null -> IslandMode.SPLIT
-                state.primary != null -> IslandMode.COMPACT
-                else -> IslandMode.IDLE
-            }
-            state.copy(isLocked = true, mode = mode, showStackPeek = false)
-        }
+        if (locked) pinnedId = null
+        _uiState.update { it.copy(isLocked = locked, showStackPeek = if (locked) false else it.showStackPeek) }
+        if (locked) recomputeState()
     }
 
     fun updatePrivacy(cameraActive: Boolean? = null, micActive: Boolean? = null) {
@@ -82,87 +79,74 @@ object IslandStateManager {
 
     fun upsertActivity(activity: IslandActivity) {
         activities[activity.id] = activity
-        recomputeState(keepExpandedIfSame = true)
+        // Chamada recebida abre o card sozinha.
+        if (activity is IslandActivity.CallActivity && !activity.isOngoing && pinnedId == null) {
+            pinnedId = activity.id
+        }
+        recomputeState()
         scheduleTransientCleanupIfNeeded()
     }
 
     fun removeActivity(id: String) {
         if (activities.remove(id) != null) {
-            recomputeState(keepExpandedIfSame = false)
+            if (pinnedId == id) pinnedId = null
+            recomputeState()
         }
     }
 
     fun triggerGlance() {
         val glance = glanceProvider?.invoke() ?: return
-        upsertActivity(glance)
-        _uiState.update { it.copy(mode = IslandMode.EXPANDED, showStackPeek = false) }
+        activities[glance.id] = glance
+        pin(glance.id, showStackPeek = false)
+        scheduleTransientCleanupIfNeeded()
     }
 
     fun toggleStackPeek() {
         _uiState.update { it.copy(showStackPeek = !it.showStackPeek) }
     }
 
+    /** Puxar para baixo um card já aberto mostra todas as atividades em andamento. */
+    fun showStackPeek() {
+        val current = _uiState.value
+        if (current.allActivities.size < 2) return
+        val target = pinnedId ?: current.primary?.id ?: return
+        pin(target, showStackPeek = true)
+    }
+
     fun focusActivity(id: String) {
-        val target = activities[id] ?: return
-        val rest = activities.values.filter { it.id != id }.sortedByDescending { it.priority }
-        _uiState.update {
-            it.copy(
-                primary = target,
-                secondary = rest.firstOrNull()?.takeIf { act ->
-                    act !is IslandActivity.TransientAlert &&
-                        act !is IslandActivity.NotificationBanner &&
-                        act !is IslandActivity.GlanceActivity
-                },
-                showStackPeek = false,
-                mode = IslandMode.EXPANDED
-            )
-        }
+        if (!activities.containsKey(id)) return
+        pin(id, showStackPeek = false)
     }
 
     fun expand() {
-        _uiState.update { current ->
-            if (current.primary == null || current.mode == IslandMode.EXPANDED) current
-            else current.copy(mode = IslandMode.EXPANDED, showStackPeek = false)
-        }
-    }
-
-    /** Puxar para baixo um card já aberto mostra todas as atividades em andamento. */
-    fun showStackPeek() {
-        _uiState.update { current ->
-            if (current.allActivities.size < 2) current
-            else current.copy(mode = IslandMode.EXPANDED, showStackPeek = true)
-        }
+        val primary = _uiState.value.primary ?: return
+        pin(primary.id, showStackPeek = false)
     }
 
     fun toggleExpanded() {
-        _uiState.update { current ->
-            if (current.primary == null) return@update current
-            val nextMode = if (current.mode == IslandMode.EXPANDED) {
-                if (current.secondary != null) IslandMode.SPLIT else IslandMode.COMPACT
-            } else {
-                IslandMode.EXPANDED
-            }
-            current.copy(mode = nextMode, showStackPeek = false)
-        }
+        if (_uiState.value.mode == IslandMode.EXPANDED) collapse() else expand()
     }
 
     fun collapse() {
-        val current = _uiState.value
-        if (current.primary == null) {
-            _uiState.update { it.copy(mode = IslandMode.IDLE, showStackPeek = false) }
-            return
-        }
-        val nextMode = if (current.secondary != null) IslandMode.SPLIT else IslandMode.COMPACT
-        _uiState.update { it.copy(mode = nextMode, showStackPeek = false) }
-        recomputeState(keepExpandedIfSame = false)
+        pinnedId = null
+        _uiState.update { it.copy(showStackPeek = false) }
+        recomputeState()
         scheduleTransientCleanupIfNeeded()
+    }
+
+    /** Toque fora da janela da ilha (ACTION_OUTSIDE). */
+    fun collapseFromOutsideTouch() {
+        if (_uiState.value.mode != IslandMode.EXPANDED) return
+        if (IslandLayoutResolver.shouldIgnoreOutsideTouch(System.currentTimeMillis(), lastUserExpandAt)) return
+        collapse()
     }
 
     fun dismissCurrent() {
         val primary = _uiState.value.primary ?: return
         activities.remove(primary.id)
+        if (pinnedId == primary.id) pinnedId = null
         _uiState.update { it.copy(showStackPeek = false) }
-        recomputeState(keepExpandedIfSame = false)
+        recomputeState()
         scheduleTransientCleanupIfNeeded()
     }
 
@@ -179,75 +163,65 @@ object IslandStateManager {
         val current = _uiState.value
         val sec = current.secondary ?: return
         val pri = current.primary ?: return
-        _uiState.update {
-            it.copy(primary = sec, secondary = pri)
+        if (current.mode == IslandMode.EXPANDED) {
+            pin(sec.id, showStackPeek = false)
+        } else {
+            _uiState.update { it.copy(primary = sec, secondary = pri) }
         }
     }
 
-    private fun recomputeState(keepExpandedIfSame: Boolean) {
+    private fun pin(id: String, showStackPeek: Boolean) {
+        pinnedId = id
+        lastUserExpandAt = System.currentTimeMillis()
+        recomputeState()
+        _uiState.update { it.copy(showStackPeek = showStackPeek) }
+    }
+
+    @Synchronized
+    private fun recomputeState() {
         val now = System.currentTimeMillis()
-        activities.entries.removeIf { (_, act) ->
-            when (act) {
-                is IslandActivity.TransientAlert -> act.expiresAtMs <= now
-                is IslandActivity.ScreenshotActivity -> act.expiresAtMs <= now
-                is IslandActivity.NotificationBanner -> act.expiresAtMs <= now
-                is IslandActivity.GlanceActivity -> act.expiresAtMs <= now
-                is IslandActivity.TimerActivity -> act.isCountDown && !act.isPaused && (act.baseTimeMs + 3000L) <= now
-                else -> false
-            }
+        activities.entries.removeIf { (id, act) ->
+            // A atividade aberta pelo usuário não expira enquanto ele está olhando para ela.
+            if (id == pinnedId) return@removeIf false
+            isExpired(act, now)
         }
 
-        val sorted = activities.values.sortedByDescending { it.priority }
-        val primary = sorted.firstOrNull()
-        val secondary = sorted.getOrNull(1)?.takeIf {
-            it !is IslandActivity.TransientAlert &&
-                it !is IslandActivity.ScreenshotActivity &&
-                it !is IslandActivity.NotificationBanner &&
-                it !is IslandActivity.GlanceActivity &&
-                it !is IslandActivity.SystemStatsActivity
-        }
+        val layout = IslandLayoutResolver.resolve(activities.values, pinnedId)
+        pinnedId = layout.pinnedId
 
         _uiState.update { current ->
-            val mode = when {
-                primary == null -> IslandMode.IDLE
-                keepExpandedIfSame && current.mode == IslandMode.EXPANDED && current.primary?.id == primary.id -> {
-                    IslandMode.EXPANDED
-                }
-                secondary != null -> IslandMode.SPLIT
-                else -> IslandMode.COMPACT
-            }
             current.copy(
-                mode = mode,
-                primary = primary,
-                secondary = secondary,
-                allActivities = sorted,
-                showStackPeek = if (primary == null) false else current.showStackPeek
+                mode = layout.mode,
+                primary = layout.primary,
+                secondary = layout.secondary,
+                allActivities = layout.sorted,
+                showStackPeek = if (layout.mode == IslandMode.EXPANDED) current.showStackPeek else false
             )
         }
     }
 
+    private fun expiryOf(act: IslandActivity): Long? = when (act) {
+        is IslandActivity.TransientAlert -> act.expiresAtMs
+        is IslandActivity.ScreenshotActivity -> act.expiresAtMs
+        is IslandActivity.NotificationBanner -> act.expiresAtMs
+        is IslandActivity.GlanceActivity -> act.expiresAtMs
+        is IslandActivity.TimerActivity -> if (act.isCountDown && !act.isPaused) act.baseTimeMs + 3000L else null
+        else -> null
+    }
+
+    private fun isExpired(act: IslandActivity, now: Long): Boolean = expiryOf(act)?.let { it <= now } ?: false
+
     private fun scheduleTransientCleanupIfNeeded() {
         transientCleanupJob?.cancel()
-        val nextExpiry = activities.values.mapNotNull { act ->
-            when (act) {
-                is IslandActivity.TransientAlert -> act.expiresAtMs
-                is IslandActivity.ScreenshotActivity -> act.expiresAtMs
-                is IslandActivity.NotificationBanner -> act.expiresAtMs
-                is IslandActivity.GlanceActivity -> act.expiresAtMs
-                is IslandActivity.TimerActivity -> if (act.isCountDown && !act.isPaused) act.baseTimeMs + 3000L else null
-                else -> null
-            }
-        }.minOrNull() ?: return
+        val nextExpiry = activities.values
+            .filter { it.id != pinnedId }
+            .mapNotNull { expiryOf(it) }
+            .minOrNull() ?: return
 
         val delayMs = (nextExpiry - System.currentTimeMillis()).coerceAtLeast(100L)
         transientCleanupJob = scope.launch {
             delay(delayMs)
-            if (_uiState.value.mode == IslandMode.EXPANDED) {
-                delay(3000L)
-            }
-            if (_uiState.value.mode != IslandMode.EXPANDED) {
-                recomputeState(keepExpandedIfSame = false)
-            }
+            recomputeState()
             scheduleTransientCleanupIfNeeded()
         }
     }

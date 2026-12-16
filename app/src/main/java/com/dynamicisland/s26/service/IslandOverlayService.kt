@@ -13,7 +13,6 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
-import com.dynamicisland.s26.model.IslandMode
 import android.view.WindowInsets
 import android.view.WindowManager
 import androidx.compose.runtime.collectAsState
@@ -165,9 +164,7 @@ class IslandOverlayService :
         val root = object : FrameLayout(this) {
             override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
                 if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
-                    if (IslandStateManager.uiState.value.mode == IslandMode.EXPANDED) {
-                        IslandStateManager.collapse()
-                    }
+                    IslandStateManager.collapseFromOutsideTouch()
                     return false
                 }
                 return super.dispatchTouchEvent(ev)
