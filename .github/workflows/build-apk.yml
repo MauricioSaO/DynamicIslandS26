@@ -22,9 +22,6 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -41,7 +38,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAIL=$(tail -n 60 build.log || echo "No build.log")
+          TAIL=$(tail -n 80 build.log || echo "No build.log")
           gh issue create --title "Build failed on ${{ github.sha }}" --body "\`\`\`
           $TAIL
           \`\`\`"
