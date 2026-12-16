@@ -165,7 +165,7 @@ class SystemEventsMonitor(private val context: Context) {
             intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
         } ?: return
 
-        val name = runCatching { device.name }.getOrNull() ?: "Dispositivo Bluetooth"
+        val name = runCatching { device?.name }.getOrNull() ?: "Dispositivo Bluetooth"
         IslandStateManager.upsertActivity(
             IslandActivity.TransientAlert(
                 id = "bt_connected",
