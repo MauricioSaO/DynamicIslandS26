@@ -10,6 +10,9 @@ import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.Build
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.widget.FrameLayout
 import android.view.WindowInsets
 import android.view.WindowManager
 import androidx.compose.runtime.collectAsState
@@ -26,11 +29,16 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.dynamicisland.s26.MainActivity
+import com.dynamicisland.s26.blend.OneUiBlend
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import com.dynamicisland.s26.model.CutoutGeometry
 import android.service.notification.NotificationListenerService
 import android.content.ComponentName
 import com.dynamicisland.s26.monitor.CalendarMonitor
+import com.dynamicisland.s26.monitor.ScreenStateMonitor
 import com.dynamicisland.s26.monitor.ScreenshotMonitor
+import com.dynamicisland.s26.monitor.TimerManager
 import com.dynamicisland.s26.monitor.SystemEventsMonitor
 import com.dynamicisland.s26.monitor.SystemStatsMonitor
 import com.dynamicisland.s26.state.IslandStateManager
@@ -55,8 +63,11 @@ class IslandOverlayService :
     private lateinit var systemMonitor: SystemEventsMonitor
     private lateinit var screenshotMonitor: ScreenshotMonitor
     private lateinit var statsMonitor: SystemStatsMonitor
-    private var overlayView: ComposeView? = null
+    private lateinit var screenStateMonitor: ScreenStateMonitor
+    private lateinit var oneUiBlend: OneUiBlend
+    private var overlayView: View? = null
     private var layoutParams: WindowManager.LayoutParams? = null
+    private var attachedWindowManager: WindowManager? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -69,6 +80,12 @@ class IslandOverlayService :
         systemMonitor = SystemEventsMonitor(this, calendarMonitor).apply { start() }
         screenshotMonitor = ScreenshotMonitor(this).apply { start() }
         statsMonitor = SystemStatsMonitor(this) { systemMonitor.lastBatteryTempC }.apply { start() }
+        screenStateMonitor = ScreenStateMonitor(this).apply { start() }
+        oneUiBlend = OneUiBlend(this).apply { recoverIfNeeded() }
+        lifecycleScope.launch {
+            IslandStateManager.uiState.collect { oneUiBlend.onStateChanged(it) }
+        }
+        TimerManager.init(this)
 
         runCatching {
             NotificationListenerService.requestRebind(
@@ -78,6 +95,10 @@ class IslandOverlayService :
 
         updateCutoutGeometry()
         attachOverlayView()
+        // Quando o modo acessibilidade liga ou desliga, move a ilha para a janela certa.
+        lifecycleScope.launch {
+            IslandAccessibilityService.instance.collect { a11y -> moveOverlayTo(a11y) }
+        }
         IslandStateManager.setServiceRunning(true)
     }
 
@@ -104,8 +125,12 @@ class IslandOverlayService :
         calendarMonitor.stop()
         screenshotMonitor.stop()
         statsMonitor.stop()
-        overlayView?.let { runCatching { windowManager.removeView(it) } }
+        screenStateMonitor.stop()
+        oneUiBlend.restoreAll()
+        overlayView?.let { view -> runCatching { (attachedWindowManager ?: windowManager).removeView(view) } }
         overlayView = null
+        attachedWindowManager = null
+        IslandStateManager.setAboveStatusBar(false)
         internalViewModelStore.clear()
     }
 
@@ -115,6 +140,7 @@ class IslandOverlayService :
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
@@ -141,8 +167,73 @@ class IslandOverlayService :
             }
         }
 
-        overlayView = composeView
-        windowManager.addView(composeView, params)
+        // Toque fora da ilha (ACTION_OUTSIDE) recolhe um card aberto, como na Dynamic Island.
+        val root = object : FrameLayout(this) {
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                if (IslandStateManager.uiState.value.calibration.touchDebug &&
+                    ev.actionMasked != MotionEvent.ACTION_MOVE
+                ) {
+                    IslandStateManager.recordTouch(
+                        action = MotionEvent.actionToString(ev.actionMasked),
+                        x = ev.rawX.toInt(),
+                        y = ev.rawY.toInt(),
+                        windowWidth = width,
+                        windowHeight = height,
+                        outside = ev.actionMasked == MotionEvent.ACTION_OUTSIDE
+                    )
+                }
+                if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+                    IslandStateManager.collapseFromOutsideTouch()
+                    return false
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+        }
+        // O Compose procura os owners a partir da view raiz da janela, então eles precisam
+        // estar também no FrameLayout que vai para o WindowManager.
+        root.setViewTreeLifecycleOwner(this@IslandOverlayService)
+        root.setViewTreeViewModelStoreOwner(this@IslandOverlayService)
+        root.setViewTreeSavedStateRegistryOwner(this@IslandOverlayService)
+        root.addView(composeView)
+
+        overlayView = root
+        moveOverlayTo(IslandAccessibilityService.instance.value)
+    }
+
+    /**
+     * Anexa a ilha ao WindowManager do serviço de acessibilidade (janela acima da barra de status,
+     * toque direto na pílula) quando ele está ativo; senão, a uma janela de overlay comum.
+     */
+    private fun moveOverlayTo(a11y: IslandAccessibilityService?) {
+        val view = overlayView ?: return
+        val params = layoutParams ?: return
+        val targetWm = if (a11y != null) {
+            a11y.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        } else {
+            windowManager
+        }
+        val targetType = if (a11y != null) {
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        } else {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        }
+        if (attachedWindowManager === targetWm && params.type == targetType) return
+
+        attachedWindowManager?.let { old -> runCatching { old.removeViewImmediate(view) } }
+        attachedWindowManager = null
+        params.type = targetType
+        val added = runCatching { targetWm.addView(view, params) }.isSuccess
+        if (added) {
+            attachedWindowManager = targetWm
+            IslandStateManager.setAboveStatusBar(a11y != null)
+        } else if (a11y != null) {
+            // Se a janela de acessibilidade falhar, volta para o overlay comum.
+            params.type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            if (runCatching { windowManager.addView(view, params) }.isSuccess) {
+                attachedWindowManager = windowManager
+            }
+            IslandStateManager.setAboveStatusBar(false)
+        }
     }
 
     private fun setOverlayFocusable(focusable: Boolean) {
@@ -151,10 +242,10 @@ class IslandOverlayService :
         val hasNotFocusable = (params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0
         if (focusable && hasNotFocusable) {
             params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
-            windowManager.updateViewLayout(view, params)
+            (attachedWindowManager ?: windowManager).updateViewLayout(view, params)
         } else if (!focusable && !hasNotFocusable) {
             params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-            windowManager.updateViewLayout(view, params)
+            (attachedWindowManager ?: windowManager).updateViewLayout(view, params)
         }
     }
 
@@ -169,13 +260,16 @@ class IslandOverlayService :
         val heightPx = rect?.height()?.takeIf { it > 0 } ?: cutout.top.coerceAtLeast(68)
         val widthPx = rect?.width()?.takeIf { it > 0 } ?: 72
         val centerX = rect?.centerX() ?: (metrics.bounds.width() / 2)
+        val statusBarPx = metrics.windowInsets
+            .getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
 
         IslandStateManager.updateCutout(
             CutoutGeometry(
                 centerX = centerX,
                 topY = topY,
                 widthPx = widthPx,
-                heightPx = heightPx
+                heightPx = heightPx,
+                statusBarPx = statusBarPx
             )
         )
     }

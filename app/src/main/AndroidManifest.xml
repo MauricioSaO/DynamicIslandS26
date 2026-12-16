@@ -19,12 +19,28 @@
     <uses-permission android:name="android.permission.DETECT_SCREEN_RECORDING" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- Timers locais: aviso no segundo exato mesmo em sono profundo (opcional, o usuário concede) -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+
+    <!-- Blend com One UI: concedida só por ADB (pm grant), nunca pedida pelo app -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
+
+    <!-- API local: outros apps só podem postar na ilha se o usuário aprovar esta permissão -->
+    <permission
+        android:name="com.dynamicisland.s26.permission.POST_ISLAND_ACTIVITY"
+        android:description="@string/api_permission_description"
+        android:label="@string/api_permission_label"
+        android:protectionLevel="dangerous" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
     <application
+        android:name=".DynamicIslandApp"
         android:allowBackup="true"
         android:label="@string/app_name"
         android:supportsRtl="true"
@@ -66,6 +82,34 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Opcional: janela da ilha acima da barra de status para receber o toque na pílula -->
+        <service
+            android:name=".service.IslandAccessibilityService"
+            android:exported="false"
+            android:label="@string/accessibility_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/island_accessibility" />
+        </service>
+
+        <receiver
+            android:name=".service.TimerAlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".api.IslandApiReceiver"
+            android:exported="true"
+            android:permission="com.dynamicisland.s26.permission.POST_ISLAND_ACTIVITY">
+            <intent-filter>
+                <action android:name="com.dynamicisland.s26.api.SHOW" />
+                <action android:name="com.dynamicisland.s26.api.DISMISS" />
             </intent-filter>
         </receiver>
 

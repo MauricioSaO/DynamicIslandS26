@@ -282,6 +282,25 @@ class IslandNotificationListener : NotificationListenerService() {
         val indeterminate = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
         val isDeliveryOrRide = sbn.isOngoing && pkg in deliveryAndRidePackages
 
+        val tracked = progressTracking[sbn.key]
+        val reachedEnd = maxProgress > 0 && progress >= maxProgress
+        val stillRunning = sbn.isOngoing && (maxProgress > 0 || indeterminate) && !reachedEnd
+        if (tracked != null && !stillRunning) {
+            progressTracking.remove(sbn.key)
+            IslandStateManager.removeActivity("live_${sbn.key}")
+            if (reachedEnd || tracked.fraction >= 0.9f) {
+                announceTaskDone(tracked, title)
+                return
+            }
+        }
+        if (maxProgress > 0 && !isDeliveryOrRide && stillRunning) {
+            progressTracking[sbn.key] = TrackedProgress(
+                appName = appName,
+                title = title.ifBlank { appName },
+                fraction = progress.toFloat() / maxProgress
+            )
+        }
+
         if (sbn.isOngoing && (maxProgress > 0 || indeterminate || isDeliveryOrRide)) {
             val etaMatch = Regex("\\d+\\s?min").find("$title $text")?.value.orEmpty()
             IslandStateManager.upsertActivity(
@@ -355,6 +374,10 @@ class IslandNotificationListener : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         val key = sbn?.key ?: return
+        progressTracking.remove(key)?.let { tracked ->
+            // Apps costumam remover a notificação de progresso assim que terminam.
+            if (tracked.fraction >= 0.95f) announceTaskDone(tracked, null)
+        }
         IslandStateManager.removeActivity("call_$key")
         IslandStateManager.removeActivity("voice_$key")
         IslandStateManager.removeActivity("health_$key")
@@ -363,6 +386,23 @@ class IslandNotificationListener : NotificationListenerService() {
         IslandStateManager.removeActivity("nav_$key")
         IslandStateManager.removeActivity("live_$key")
         IslandStateManager.removeActivity("notif_$key")
+    }
+
+    private data class TrackedProgress(val appName: String, val title: String, val fraction: Float)
+
+    /** Notificações com barra de progresso em andamento, para anunciar a conclusão com um ✓. */
+    private val progressTracking = HashMap<String, TrackedProgress>()
+
+    private fun announceTaskDone(tracked: TrackedProgress, finalTitle: String?) {
+        IslandStateManager.upsertActivity(
+            IslandActivity.TransientAlert(
+                id = "task_done",
+                type = IslandActivity.TransientAlert.AlertType.TASK_DONE,
+                title = "Concluído",
+                subtitle = finalTitle?.takeIf { it.isNotBlank() } ?: tracked.title,
+                expiresAtMs = System.currentTimeMillis() + 3000L
+            )
+        )
     }
 
     private fun bindPrimaryMediaController(controller: MediaController?) {

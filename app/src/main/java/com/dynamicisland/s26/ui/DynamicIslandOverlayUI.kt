@@ -1,11 +1,19 @@
 package com.dynamicisland.s26.ui
 
+import com.dynamicisland.s26.animation.IslandGestures
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import android.provider.Settings
 import android.app.RemoteInput
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -42,6 +50,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Speaker
+import androidx.compose.material.icons.rounded.Watch
+import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Headset
+import androidx.compose.material.icons.rounded.HeadsetOff
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.AlarmOn
+import androidx.compose.material.icons.rounded.VideoCall
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
@@ -92,6 +109,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -112,6 +130,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -120,6 +139,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dynamicisland.s26.model.BluetoothKind
 import com.dynamicisland.s26.model.IdleStyle
 import com.dynamicisland.s26.model.IslandActivity
 import com.dynamicisland.s26.model.IslandMode
@@ -148,6 +168,7 @@ fun DynamicIslandOverlay(
     onRequestKeyboardFocus: (Boolean) -> Unit
 ) {
     if (state.isFullscreen) return
+    if (state.isLocked && state.calibration.hideWhenLocked) return
 
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -162,11 +183,44 @@ fun DynamicIslandOverlay(
 
     if (primary == null && cal.idleStyle == IdleStyle.HIDDEN) return
 
+    // Motor de molas: preset escolhido + escala de animação do sistema (Opções do desenvolvedor).
+    val animatorScale = remember(cal.matchSystemAnimationSpeed) {
+        if (cal.matchSystemAnimationSpeed) {
+            runCatching {
+                Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+            }.getOrDefault(1f)
+        } else 1f
+    }
+    val preset = cal.motionPreset
+    val springStiffness = preset.stiffnessFor(animatorScale)
+
     val cornerRadius by animateDpAsState(
         targetValue = if (state.mode == IslandMode.EXPANDED) 32.dp else 24.dp,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = spring(dampingRatio = preset.dampingRatio, stiffness = springStiffness),
         label = "cornerRadius"
     )
+
+    // Compressão ao toque: a ilha "afunda" levemente enquanto o dedo está sobre ela.
+    val pressSource = remember { MutableInteractionSource() }
+    val isPressed by pressSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.95f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = springStiffness * 1.6f),
+        label = "pressScale"
+    )
+
+    // Altura da faixa de toque: do fim da pílula até um pouco abaixo da barra de status.
+    val statusBarHeightDp: Dp = remember(state.cutout.statusBarPx) {
+        val id = context.resources.getIdentifier("status_bar_height", "dimen", "android")
+        val resPx = if (id > 0) context.resources.getDimensionPixelSize(id) else 0
+        // Usa o maior entre o inset real e o recurso: se a faixa começar dentro da barra de
+        // status, o toque vai para a barra e nunca chega à ilha.
+        with(density) { maxOf(resPx, state.cutout.statusBarPx).toDp() }
+    }
+    val pillBottomDp = topOffsetDp + minPillHeightDp
+    // Acima da barra de status (modo acessibilidade) o toque chega direto na pílula: sem faixa.
+    val touchStripDp: Dp = if (state.isFullscreen || state.aboveStatusBar) 0.dp
+        else ((statusBarHeightDp - pillBottomDp).coerceAtLeast(0.dp) + TOUCH_STRIP_EXTRA)
 
     LaunchedEffect(state.mode) {
         if (state.mode != IslandMode.EXPANDED) {
@@ -226,94 +280,148 @@ fun DynamicIslandOverlay(
             .offset(x = cal.offsetXDp.dp),
         contentAlignment = Alignment.TopCenter
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.Top) {
             AnimatedVisibility(visible = isSplit) {
                 Spacer(modifier = Modifier.width(minPillHeightDp + 8.dp))
             }
 
-            // PÍLULA PRINCIPAL
-            Box(
+            // PÍLULA PRINCIPAL + faixa de toque.
+            // A janela da barra de status fica acima de overlays de apps e recebe os toques feitos
+            // ao lado da câmera. Por isso os gestos ficam numa coluna que inclui uma faixa
+            // invisível logo abaixo da barra de status, onde o toque chega até a ilha.
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .animateContentSize(
-                        animationSpec = spring(
-                            dampingRatio = 0.68f,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
-                    )
-                    .clip(RoundedCornerShape(cornerRadius))
-                    .background(pillBackground)
-                    .border(1.2.dp, borderBrush, RoundedCornerShape(cornerRadius))
                     .pointerInput(state.mode, primary?.id, isSplit) {
-                        var totalDrag = 0f
-                        detectHorizontalDragGestures(
-                            onDragStart = { totalDrag = 0f },
-                            onHorizontalDrag = { _, dragAmount -> totalDrag += dragAmount },
+                        val threshold = 48.dp.toPx()
+                        var dragX = 0f
+                        var dragY = 0f
+                        detectDragGestures(
+                            onDragStart = { dragX = 0f; dragY = 0f },
+                            onDrag = { change, amount ->
+                                change.consume()
+                                dragX += amount.x
+                                dragY += amount.y
+                            },
                             onDragEnd = {
-                                if (abs(totalDrag) > 65f && primary != null) {
-                                    if (cal.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    IslandStateManager.swipeHorizontal()
+                                when (IslandGestures.classify(dragX, dragY, threshold)) {
+                                    IslandGestures.Swipe.SIDEWAYS -> if (primary != null) {
+                                        if (cal.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        IslandStateManager.swipeHorizontal()
+                                    }
+                                    IslandGestures.Swipe.DOWN -> {
+                                        if (cal.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        when {
+                                            primary == null -> IslandStateManager.triggerGlance()
+                                            state.mode == IslandMode.EXPANDED -> IslandStateManager.showStackPeek()
+                                            else -> IslandStateManager.expand()
+                                        }
+                                    }
+                                    IslandGestures.Swipe.UP -> {
+                                        if (cal.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        IslandStateManager.collapse()
+                                    }
+                                    IslandGestures.Swipe.NONE -> Unit
                                 }
                             }
                         )
                     }
                     .combinedClickable(
+                        interactionSource = pressSource,
+                        indication = null,
                         onClick = {
                             if (cal.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            if (primary == null) {
-                                IslandStateManager.triggerGlance()
-                            } else {
-                                IslandStateManager.toggleExpanded()
+                            when {
+                                primary == null -> IslandStateManager.triggerGlance()
+                                // Toque na ilha compacta expande; no card aberto, abre o app da atividade.
+                                state.mode != IslandMode.EXPANDED -> IslandStateManager.expand()
+                                state.showStackPeek -> IslandStateManager.collapse()
+                                else -> {
+                                    primary.contentIntent?.let { runCatching { it.send() } }
+                                    IslandStateManager.collapse()
+                                }
                             }
                         },
                         onLongClick = {
                             if (cal.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            if (primary == null) {
-                                IslandStateManager.triggerGlance()
-                            } else {
-                                primary.contentIntent?.let { runCatching { it.send() } }
-                                    ?: IslandStateManager.toggleStackPeek()
+                            when {
+                                primary == null -> IslandStateManager.triggerGlance()
+                                state.allActivities.size > 1 -> IslandStateManager.showStackPeek()
+                                else -> IslandStateManager.toggleExpanded()
                             }
                         }
                     )
-                    .padding(
-                        horizontal = when {
-                            state.mode == IslandMode.EXPANDED -> 16.dp
-                            primary == null -> 0.dp
-                            else -> 12.dp
-                        },
-                        vertical = when {
-                            state.mode == IslandMode.EXPANDED -> 14.dp
-                            primary == null -> 0.dp
-                            else -> 6.dp
-                        }
-                    )
             ) {
-                if (primary == null) {
-                    IdleCameraPill(cal.idleStyle, cameraDeadZoneDp, minPillHeightDp)
-                } else {
-                    when (state.mode) {
-                        IslandMode.EXPANDED -> ExpandedContent(
-                            state = state,
-                            activity = primary,
-                            cameraClearanceDp = (minPillHeightDp - 10.dp).coerceAtLeast(24.dp),
-                            onRequestKeyboardFocus = onRequestKeyboardFocus
+                Box(
+                    modifier = Modifier
+                        .animateContentSize(
+                            animationSpec = spring(
+                                dampingRatio = preset.dampingRatio,
+                                stiffness = springStiffness
+                            )
                         )
-                        IslandMode.COMPACT, IslandMode.SPLIT -> CompactContent(
-                            activity = primary,
-                            minHeight = minPillHeightDp,
-                            cameraDeadZoneDp = cameraDeadZoneDp,
-                            cameraDot = state.privacy.cameraActive,
-                            micDot = state.privacy.micActive
+                        .graphicsLayer {
+                            scaleX = pressScale
+                            scaleY = pressScale
+                            transformOrigin = TransformOrigin(0.5f, 0f)
+                        }
+                        .clip(RoundedCornerShape(cornerRadius))
+                        .background(pillBackground)
+                        .border(1.2.dp, borderBrush, RoundedCornerShape(cornerRadius))
+                        .padding(
+                            horizontal = when {
+                                state.mode == IslandMode.EXPANDED -> 16.dp
+                                primary == null -> 0.dp
+                                else -> 12.dp
+                            },
+                            vertical = when {
+                                state.mode == IslandMode.EXPANDED -> 14.dp
+                                primary == null -> 0.dp
+                                else -> 6.dp
+                            }
                         )
-                        IslandMode.IDLE -> Unit
+                ) {
+                    if (primary == null) {
+                        IdleCameraPill(cal.idleStyle, cameraDeadZoneDp, minPillHeightDp)
+                    } else {
+                        when (state.mode) {
+                            IslandMode.EXPANDED -> ExpandedContent(
+                                state = state,
+                                activity = primary,
+                                cameraClearanceDp = (minPillHeightDp - 10.dp).coerceAtLeast(24.dp),
+                                onRequestKeyboardFocus = onRequestKeyboardFocus
+                            )
+                            IslandMode.COMPACT, IslandMode.SPLIT -> CompactContent(
+                                activity = primary,
+                                minHeight = minPillHeightDp,
+                                cameraDeadZoneDp = cameraDeadZoneDp,
+                                cameraDot = state.privacy.cameraActive,
+                                micDot = state.privacy.micActive
+                            )
+                            IslandMode.IDLE -> Unit
+                        }
                     }
+                }
+
+                if (touchStripDp > 0.dp && state.mode != IslandMode.EXPANDED) {
+                    Spacer(
+                        modifier = Modifier
+                            .width(TOUCH_STRIP_WIDTH)
+                            .height(touchStripDp)
+                            .then(
+                                if (cal.touchDebug) Modifier.background(Color(0x66FF3B30)) else Modifier
+                            )
+                    )
+                }
+                if (cal.touchDebug) {
+                    TouchDebugLabel(statusBarHeightDp = statusBarHeightDp, pillBottomDp = pillBottomDp)
                 }
             }
 
             // BOLINHA LATERAL (MODO SPLIT)
             AnimatedVisibility(
                 visible = isSplit,
-                enter = scaleIn(spring(dampingRatio = 0.7f)) + fadeIn(),
+                enter = scaleIn(spring(dampingRatio = preset.dampingRatio, stiffness = springStiffness)) + fadeIn(),
                 exit = scaleOut() + fadeOut()
             ) {
                 state.secondary?.let { secondary ->
@@ -339,6 +447,25 @@ fun DynamicIslandOverlay(
         }
     }
 }
+
+/** Mostra, no modo diagnóstico, quantos toques a janela da ilha recebeu e onde. */
+@Composable
+private fun TouchDebugLabel(statusBarHeightDp: Dp, pillBottomDp: Dp) {
+    val info by IslandStateManager.touchDebug.collectAsState()
+    Text(
+        text = "toques ${info.count} (fora ${info.outsideCount}) • ${info.lastAction} @${info.lastX},${info.lastY}\n" +
+            "janela ${info.windowWidth}x${info.windowHeight} • barra ${statusBarHeightDp.value.toInt()}dp • pílula até ${pillBottomDp.value.toInt()}dp",
+        color = Color.White,
+        fontSize = 10.sp,
+        modifier = Modifier
+            .padding(top = 4.dp)
+            .background(Color(0xCC000000), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 3.dp)
+    )
+}
+
+private val TOUCH_STRIP_WIDTH = 150.dp
+private val TOUCH_STRIP_EXTRA = 22.dp
 
 @Composable
 private fun IdleCameraPill(style: IdleStyle, cameraDeadZoneDp: Dp, pillHeightDp: Dp) {
@@ -390,7 +517,7 @@ private fun CompactContent(
                     is IslandActivity.HealthActivity -> Icon(Icons.Rounded.DirectionsRun, null, tint = AppleGreen, modifier = Modifier.size(16.dp))
                     is IslandActivity.LiveUpdateActivity -> IconThumbOrFallback(activity.icon, Icons.Rounded.Notifications, AppleBlue, 18.dp)
                     is IslandActivity.NotificationBanner -> IconThumbOrFallback(activity.icon, Icons.Rounded.Notifications, Color.White, 18.dp)
-                    is IslandActivity.TransientAlert -> AlertIcon(activity.type, 18.dp)
+                    is IslandActivity.TransientAlert -> AlertIcon(activity.type, 18.dp, activity.bluetoothKind)
                     is IslandActivity.GlanceActivity -> Icon(Icons.Rounded.Schedule, null, tint = AppleBlue, modifier = Modifier.size(16.dp))
                     is IslandActivity.SystemStatsActivity -> Icon(Icons.Rounded.Speed, null, tint = AppleBlue, modifier = Modifier.size(16.dp))
                 }
@@ -624,7 +751,7 @@ private fun StackPeekList(items: List<IslandActivity>) {
                         is IslandActivity.LiveUpdateActivity -> Icon(Icons.Rounded.DirectionsBike, null, tint = color, modifier = Modifier.size(18.dp))
                         is IslandActivity.CalendarActivity -> Icon(Icons.Rounded.CalendarToday, null, tint = color, modifier = Modifier.size(18.dp))
                         is IslandActivity.NavigationActivity -> Icon(Icons.Rounded.Navigation, null, tint = color, modifier = Modifier.size(18.dp))
-                        is IslandActivity.TransientAlert -> AlertIcon(act.type, 18.dp)
+                        is IslandActivity.TransientAlert -> AlertIcon(act.type, 18.dp, act.bluetoothKind)
                         else -> Icon(Icons.Rounded.Notifications, null, tint = color, modifier = Modifier.size(18.dp))
                     }
                 }
@@ -795,6 +922,11 @@ private fun ExpandedTimer(timer: IslandActivity.TimerActivity) {
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (timer.isLocal) {
+                    if (timer.isCountDown) {
+                        IconButton(onClick = { TimerManager.addMinute(timer.id) }, modifier = Modifier.size(38.dp).clip(CircleShape).background(Color(0xFF2C2C32))) {
+                            Icon(Icons.Rounded.Add, "Mais 1 minuto", tint = Color.White, modifier = Modifier.size(18.dp))
+                        }
+                    }
                     if (timer.isStopwatch) {
                         IconButton(onClick = { TimerManager.addLap(timer.id) }, modifier = Modifier.size(38.dp).clip(CircleShape).background(Color(0xFF2C2C32))) {
                             Icon(Icons.Rounded.Flag, "Volta", tint = Color.White, modifier = Modifier.size(18.dp))
@@ -1028,25 +1160,53 @@ private fun ExpandedNavigation(nav: IslandActivity.NavigationActivity) {
 
 @Composable
 private fun ExpandedCalendar(cal: IslandActivity.CalendarActivity) {
+    val context = LocalContext.current
     val timeStr = remember(cal.beginMs) {
         SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(cal.beginMs))
     }
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(ApplePurple.copy(alpha = 0.2f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Rounded.CalendarToday, null, tint = ApplePurple, modifier = Modifier.size(22.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(ApplePurple.copy(alpha = 0.2f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.CalendarToday, null, tint = ApplePurple, modifier = Modifier.size(22.dp))
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Próximo compromisso • $timeStr", color = ApplePurple, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text(cal.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (cal.location.isNotBlank()) {
+                    Text(cal.location, color = Color(0xFFA1A1AA), fontSize = 12.sp, maxLines = 1)
+                }
+            }
+            LiveChronometerText(cal.beginMs, isCountDown = true, color = ApplePurple, fontSizeSp = 16)
         }
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text("Próximo compromisso • $timeStr", color = ApplePurple, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-            Text(cal.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (cal.location.isNotBlank()) {
-                Text(cal.location, color = Color(0xFFA1A1AA), fontSize = 12.sp, maxLines = 1)
+
+        // Botão "Entrar" quando o evento tem link de Meet, Zoom, Teams ou Webex.
+        val joinUrl = cal.joinUrl
+        if (joinUrl != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(AppleGreen.copy(alpha = 0.22f))
+                    .clickable {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(joinUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    }
+                    .padding(vertical = 9.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.VideoCall, null, tint = AppleGreen, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Entrar no ${cal.joinLabel ?: "link"}", color = AppleGreen, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-        LiveChronometerText(cal.beginMs, isCountDown = true, color = ApplePurple, fontSizeSp = 16)
     }
 }
 
@@ -1382,7 +1542,7 @@ private fun ExpandedAlert(alert: IslandActivity.TransientAlert) {
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                AlertIcon(alert.type, 28.dp)
+                AlertIcon(alert.type, 28.dp, alert.bluetoothKind)
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(alert.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
@@ -1554,28 +1714,56 @@ private fun IconThumbOrFallback(
 }
 
 @Composable
-private fun AlertIcon(type: IslandActivity.TransientAlert.AlertType, size: Dp) {
+private fun AlertIcon(type: IslandActivity.TransientAlert.AlertType, size: Dp, bluetoothKind: BluetoothKind? = null) {
     val (icon, color) = when (type) {
         IslandActivity.TransientAlert.AlertType.CHARGING -> Icons.Rounded.BatteryChargingFull to AppleGreen
         IslandActivity.TransientAlert.AlertType.FULL_BATTERY -> Icons.Rounded.BatteryFull to AppleGreen
         IslandActivity.TransientAlert.AlertType.LOW_BATTERY -> Icons.Rounded.BatteryAlert to AppleRed
         IslandActivity.TransientAlert.AlertType.POWER_SAVING -> Icons.Rounded.BatterySaver to AppleOrange
-        IslandActivity.TransientAlert.AlertType.BLUETOOTH_CONNECTED -> Icons.Rounded.BluetoothConnected to AppleBlue
+        IslandActivity.TransientAlert.AlertType.BLUETOOTH_CONNECTED -> when (bluetoothKind) {
+            BluetoothKind.EARBUDS, BluetoothKind.HEADPHONES -> Icons.Rounded.Headphones
+            BluetoothKind.SPEAKER -> Icons.Rounded.Speaker
+            BluetoothKind.WATCH -> Icons.Rounded.Watch
+            BluetoothKind.CAR -> Icons.Rounded.DirectionsCar
+            BluetoothKind.OTHER, null -> Icons.Rounded.BluetoothConnected
+        } to AppleBlue
         IslandActivity.TransientAlert.AlertType.RINGER_SILENT -> Icons.AutoMirrored.Rounded.VolumeOff to AppleRed
         IslandActivity.TransientAlert.AlertType.RINGER_VIBRATE -> Icons.Rounded.Vibration to AppleOrange
         IslandActivity.TransientAlert.AlertType.RINGER_NORMAL -> Icons.AutoMirrored.Rounded.VolumeUp to AppleGreen
         IslandActivity.TransientAlert.AlertType.DND_ON -> Icons.Rounded.DoNotDisturbOn to ApplePurple
         IslandActivity.TransientAlert.AlertType.DND_OFF -> Icons.Rounded.DoNotDisturbOff to AppleGreen
         IslandActivity.TransientAlert.AlertType.SCREENSHOT -> Icons.Rounded.PhotoCamera to AppleBlue
+        IslandActivity.TransientAlert.AlertType.TIMER_DONE -> Icons.Rounded.AlarmOn to AppleOrange
+        IslandActivity.TransientAlert.AlertType.TASK_DONE -> Icons.Rounded.CheckCircle to AppleGreen
+        IslandActivity.TransientAlert.AlertType.HEADSET_CONNECTED -> Icons.Rounded.Headset to AppleBlue
+        IslandActivity.TransientAlert.AlertType.HEADSET_DISCONNECTED -> Icons.Rounded.HeadsetOff to Color(0xFFA1A1AA)
     }
-    Icon(icon, null, tint = color, modifier = Modifier.size(size))
+    // Conclusões (download, timer) entram com um "pop" para chamar atenção.
+    val pops = type == IslandActivity.TransientAlert.AlertType.TASK_DONE ||
+        type == IslandActivity.TransientAlert.AlertType.TIMER_DONE
+    val scale = remember(type) { Animatable(if (pops) 0.4f else 1f) }
+    LaunchedEffect(type) {
+        if (pops) scale.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMediumLow))
+    }
+    Icon(
+        icon,
+        null,
+        tint = color,
+        modifier = Modifier
+            .size(size)
+            .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+    )
 }
 
 private fun alertColor(type: IslandActivity.TransientAlert.AlertType): Color = when (type) {
     IslandActivity.TransientAlert.AlertType.CHARGING,
     IslandActivity.TransientAlert.AlertType.FULL_BATTERY,
     IslandActivity.TransientAlert.AlertType.RINGER_NORMAL,
-    IslandActivity.TransientAlert.AlertType.DND_OFF -> AppleGreen
+    IslandActivity.TransientAlert.AlertType.DND_OFF,
+    IslandActivity.TransientAlert.AlertType.TASK_DONE -> AppleGreen
+    IslandActivity.TransientAlert.AlertType.TIMER_DONE -> AppleOrange
+    IslandActivity.TransientAlert.AlertType.HEADSET_CONNECTED -> AppleBlue
+    IslandActivity.TransientAlert.AlertType.HEADSET_DISCONNECTED -> Color(0xFFA1A1AA)
     IslandActivity.TransientAlert.AlertType.LOW_BATTERY,
     IslandActivity.TransientAlert.AlertType.RINGER_SILENT -> AppleRed
     IslandActivity.TransientAlert.AlertType.BLUETOOTH_CONNECTED,

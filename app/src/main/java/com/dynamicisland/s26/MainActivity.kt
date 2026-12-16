@@ -1,5 +1,9 @@
 package com.dynamicisland.s26
 
+import com.dynamicisland.s26.util.CrashLog
+import androidx.compose.ui.text.font.FontFamily
+import android.content.ClipboardManager
+import android.content.ClipData
 import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
@@ -57,8 +61,11 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.dynamicisland.s26.animation.MotionPreset
+import com.dynamicisland.s26.blend.OneUiBlend
 import com.dynamicisland.s26.model.CalibrationConfig
 import com.dynamicisland.s26.model.IdleStyle
+import com.dynamicisland.s26.model.BluetoothKind
 import com.dynamicisland.s26.model.IslandActivity
 import com.dynamicisland.s26.model.IslandTheme
 import com.dynamicisland.s26.monitor.TimerManager
@@ -71,6 +78,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         IslandStateManager.updateCalibration(CalibrationStore.load(this))
+        TimerManager.init(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF0A0A0C)) {
@@ -107,6 +115,7 @@ private fun SetupScreen() {
             ContextCompat.checkSelfPermission(context, mediaPerm) == PackageManager.PERMISSION_GRANTED
         )
     }
+    var lastCrash by remember { mutableStateOf(CrashLog.read(context)) }
     var showCalibration by remember { mutableStateOf(false) }
     var showAppFilter by remember { mutableStateOf(false) }
     val installedApps = remember(showAppFilter) {
@@ -164,6 +173,30 @@ private fun SetupScreen() {
             fontWeight = FontWeight.Bold,
             color = Color.White
         )
+        lastCrash?.let { crash ->
+            // Mostra o último erro fatal para o usuário poder copiar e enviar.
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF3A1518))) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("O app fechou com um erro", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        crash.lines().take(14).joinToString("\n"),
+                        color = Color(0xFFFFB4B4),
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("Erro Dynamic Island", crash))
+                        }) { Text("Copiar erro") }
+                        OutlinedButton(onClick = {
+                            CrashLog.clear(context)
+                            lastCrash = null
+                        }) { Text("Limpar") }
+                    }
+                }
+            }
+        }
         Text(
             text = "Configure as permissões abaixo para ativar a ilha ao redor da câmera frontal.",
             fontSize = 14.sp,
@@ -299,6 +332,29 @@ private fun SetupScreen() {
                     }
                 }
 
+                Text("Animação (molas)", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MotionPreset.entries.forEach { preset ->
+                        FilterChip(
+                            selected = cal.motionPreset == preset,
+                            onClick = {
+                                val updated = cal.copy(motionPreset = preset)
+                                IslandStateManager.updateCalibration(updated)
+                                CalibrationStore.save(context, updated)
+                            },
+                            label = { Text(preset.label) }
+                        )
+                    }
+                }
+                ToggleRow("Seguir velocidade de animação do sistema", cal.matchSystemAnimationSpeed) {
+                    val updated = cal.copy(matchSystemAnimationSpeed = it)
+                    IslandStateManager.updateCalibration(updated)
+                    CalibrationStore.save(context, updated)
+                }
+
                 ToggleRow("Vibração háptica nos gestos", cal.hapticsEnabled) {
                     val updated = cal.copy(hapticsEnabled = it)
                     IslandStateManager.updateCalibration(updated)
@@ -316,6 +372,66 @@ private fun SetupScreen() {
                 }
                 ToggleRow("Monitor de Sistema (Rede / RAM / °C)", cal.showSystemStats) {
                     val updated = cal.copy(showSystemStats = it)
+                    IslandStateManager.updateCalibration(updated)
+                    CalibrationStore.save(context, updated)
+                }
+                ToggleRow("Ocultar com a tela bloqueada", cal.hideWhenLocked) {
+                    val updated = cal.copy(hideWhenLocked = it)
+                    IslandStateManager.updateCalibration(updated)
+                    CalibrationStore.save(context, updated)
+                }
+                // Toque direto na pílula exige a janela acima da barra de status (acessibilidade).
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Tocar direto na ilha", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text(
+                        if (uiState.aboveStatusBar) {
+                            "Ativo: a ilha fica acima da barra de status e recebe o toque na própria pílula."
+                        } else {
+                            "A barra de status do sistema fica por cima da ilha e recebe os toques ao lado da câmera. " +
+                                "Sem este modo, toque logo abaixo da ilha. Para tocar na pílula, ative " +
+                                "\"Dynamic Island S26 (toque na ilha)\" em Acessibilidade > Apps instalados."
+                        },
+                        color = Color(0xFFA1A1AA),
+                        fontSize = 12.sp
+                    )
+                    if (!uiState.aboveStatusBar) {
+                        OutlinedButton(onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    android.content.Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }) { Text("Abrir Acessibilidade") }
+                    }
+                }
+                ToggleRow("Diagnóstico de toque (mostra faixa e toques)", cal.touchDebug) {
+                    val updated = cal.copy(touchDebug = it)
+                    IslandStateManager.updateCalibration(updated)
+                    CalibrationStore.save(context, updated)
+                }
+                ToggleRow("API local (outros apps postam na ilha)", cal.localApiEnabled) {
+                    val updated = cal.copy(localApiEnabled = it)
+                    IslandStateManager.updateCalibration(updated)
+                    CalibrationStore.save(context, updated)
+                }
+
+                Text("Blend com One UI", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                val blendGranted = remember { OneUiBlend.hasPermission(context) }
+                if (!blendGranted) {
+                    Text(
+                        "Precisa de uma permissão concedida uma vez pelo computador (ADB):\n${OneUiBlend.ADB_GRANT_COMMAND}",
+                        color = Color(0xFFA1A1AA),
+                        fontSize = 12.sp
+                    )
+                }
+                ToggleRow("Barra de status contínua (oculta ícones com card aberto)", cal.blendSeamlessStatusBar && blendGranted) {
+                    val updated = cal.copy(blendSeamlessStatusBar = it && blendGranted)
+                    IslandStateManager.updateCalibration(updated)
+                    CalibrationStore.save(context, updated)
+                }
+                ToggleRow("Substituir pop-ups do One UI", cal.blendReplacePopups && blendGranted) {
+                    val updated = cal.copy(blendReplacePopups = it && blendGranted)
                     IslandStateManager.updateCalibration(updated)
                     CalibrationStore.save(context, updated)
                 }
@@ -530,12 +646,51 @@ private fun SetupScreen() {
                                 title = "Daily ZeloHora",
                                 location = "Google Meet",
                                 beginMs = System.currentTimeMillis() + 600_000L,
-                                endMs = System.currentTimeMillis() + 2400_000L
+                                endMs = System.currentTimeMillis() + 2400_000L,
+                                joinUrl = "https://meet.google.com/abc-defg-hij",
+                                joinLabel = "Meet"
                             )
                         )
                     },
                     modifier = Modifier.weight(1f)
                 ) { Text("Reunião") }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        IslandStateManager.upsertActivity(
+                            IslandActivity.TransientAlert(
+                                id = "task_done",
+                                type = IslandActivity.TransientAlert.AlertType.TASK_DONE,
+                                title = "Concluído",
+                                subtitle = "relatorio.pdf",
+                                expiresAtMs = System.currentTimeMillis() + 3000L
+                            )
+                        )
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Download ✓") }
+
+                OutlinedButton(
+                    onClick = {
+                        IslandStateManager.upsertActivity(
+                            IslandActivity.TransientAlert(
+                                id = "bt_connected",
+                                type = IslandActivity.TransientAlert.AlertType.BLUETOOTH_CONNECTED,
+                                title = "Galaxy Buds3 Pro",
+                                subtitle = "${BluetoothKind.EARBUDS.label} conectado",
+                                levelPercent = 84,
+                                bluetoothKind = BluetoothKind.EARBUDS,
+                                expiresAtMs = System.currentTimeMillis() + 3500L
+                            )
+                        )
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Buds") }
             }
         }
     }

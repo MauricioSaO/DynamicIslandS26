@@ -14,6 +14,7 @@ import android.provider.CalendarContract
 import androidx.core.content.ContextCompat
 import com.dynamicisland.s26.model.IslandActivity
 import com.dynamicisland.s26.state.IslandStateManager
+import com.dynamicisland.s26.util.MeetingLinks
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,7 +31,8 @@ class CalendarMonitor(private val context: Context) {
         val title: String,
         val location: String,
         val beginMs: Long,
-        val endMs: Long
+        val endMs: Long,
+        val description: String = ""
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -97,6 +99,7 @@ class CalendarMonitor(private val context: Context) {
                     Intent(Intent.ACTION_VIEW, calUri),
                     PendingIntent.FLAG_IMMUTABLE
                 )
+                val link = MeetingLinks.find(event.location, event.description)
                 IslandStateManager.upsertActivity(
                     IslandActivity.CalendarActivity(
                         id = "calendar_next",
@@ -104,6 +107,8 @@ class CalendarMonitor(private val context: Context) {
                         location = event.location,
                         beginMs = event.beginMs,
                         endMs = event.endMs,
+                        joinUrl = link?.url,
+                        joinLabel = link?.provider,
                         contentIntent = openIntent
                     )
                 )
@@ -127,7 +132,8 @@ class CalendarMonitor(private val context: Context) {
             CalendarContract.Instances.EVENT_LOCATION,
             CalendarContract.Instances.BEGIN,
             CalendarContract.Instances.END,
-            CalendarContract.Instances.ALL_DAY
+            CalendarContract.Instances.ALL_DAY,
+            CalendarContract.Instances.DESCRIPTION
         )
 
         return runCatching {
@@ -144,7 +150,8 @@ class CalendarMonitor(private val context: Context) {
                         title = cursor.getString(1).orEmpty().ifBlank { "Evento" },
                         location = cursor.getString(2).orEmpty(),
                         beginMs = cursor.getLong(3),
-                        endMs = cursor.getLong(4)
+                        endMs = cursor.getLong(4),
+                        description = cursor.getString(6).orEmpty()
                     )
                 } else null
             }
