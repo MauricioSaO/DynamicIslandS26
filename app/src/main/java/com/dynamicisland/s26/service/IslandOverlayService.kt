@@ -170,6 +170,11 @@ class IslandOverlayService :
                 return super.dispatchTouchEvent(ev)
             }
         }
+        // O Compose procura os owners a partir da view raiz da janela, então eles precisam
+        // estar também no FrameLayout que vai para o WindowManager.
+        root.setViewTreeLifecycleOwner(this@IslandOverlayService)
+        root.setViewTreeViewModelStoreOwner(this@IslandOverlayService)
+        root.setViewTreeSavedStateRegistryOwner(this@IslandOverlayService)
         root.addView(composeView)
 
         overlayView = root
