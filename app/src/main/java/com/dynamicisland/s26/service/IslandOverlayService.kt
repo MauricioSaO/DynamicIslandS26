@@ -30,7 +30,9 @@ import com.dynamicisland.s26.model.CutoutGeometry
 import android.service.notification.NotificationListenerService
 import android.content.ComponentName
 import com.dynamicisland.s26.monitor.CalendarMonitor
+import com.dynamicisland.s26.monitor.ScreenshotMonitor
 import com.dynamicisland.s26.monitor.SystemEventsMonitor
+import com.dynamicisland.s26.monitor.SystemStatsMonitor
 import com.dynamicisland.s26.state.IslandStateManager
 import com.dynamicisland.s26.storage.CalibrationStore
 import com.dynamicisland.s26.ui.DynamicIslandOverlay
@@ -51,6 +53,8 @@ class IslandOverlayService :
     private lateinit var windowManager: WindowManager
     private lateinit var calendarMonitor: CalendarMonitor
     private lateinit var systemMonitor: SystemEventsMonitor
+    private lateinit var screenshotMonitor: ScreenshotMonitor
+    private lateinit var statsMonitor: SystemStatsMonitor
     private var overlayView: ComposeView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
 
@@ -63,6 +67,8 @@ class IslandOverlayService :
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         calendarMonitor = CalendarMonitor(this).apply { start() }
         systemMonitor = SystemEventsMonitor(this, calendarMonitor).apply { start() }
+        screenshotMonitor = ScreenshotMonitor(this).apply { start() }
+        statsMonitor = SystemStatsMonitor(this) { systemMonitor.lastBatteryTempC }.apply { start() }
 
         runCatching {
             NotificationListenerService.requestRebind(
@@ -96,6 +102,8 @@ class IslandOverlayService :
         IslandStateManager.setServiceRunning(false)
         systemMonitor.stop()
         calendarMonitor.stop()
+        screenshotMonitor.stop()
+        statsMonitor.stop()
         overlayView?.let { runCatching { windowManager.removeView(it) } }
         overlayView = null
         internalViewModelStore.clear()

@@ -40,7 +40,9 @@ data class CalibrationConfig(
     val idleStyle: IdleStyle = IdleStyle.HIDDEN,
     val hapticsEnabled: Boolean = true,
     val autoStartOnBoot: Boolean = true,
-    val privacyHideBody: Boolean = false
+    val privacyHideBody: Boolean = false,
+    val showSystemStats: Boolean = false,
+    val mutedPackages: Set<String> = emptySet()
 )
 
 data class RemoteReplyAction(
@@ -98,8 +100,19 @@ sealed interface IslandActivity {
             RINGER_SILENT,
             RINGER_VIBRATE,
             RINGER_NORMAL,
+            DND_ON,
+            DND_OFF,
             SCREENSHOT
         }
+    }
+
+    data class ScreenshotActivity(
+        override val id: String = "screenshot_latest",
+        val uriString: String,
+        val thumbnail: Bitmap? = null,
+        val expiresAtMs: Long = System.currentTimeMillis() + 5000L
+    ) : IslandActivity {
+        override val priority: Int = 88
     }
 
     data class ScreenRecordingActivity(
@@ -131,6 +144,10 @@ sealed interface IslandActivity {
         val baseTimeMs: Long,
         val isCountDown: Boolean,
         val isPaused: Boolean = false,
+        val isLocal: Boolean = false,
+        val isStopwatch: Boolean = false,
+        val pausedElapsedMs: Long = 0L,
+        val laps: List<Long> = emptyList(),
         val toggleIntent: PendingIntent? = null,
         val cancelIntent: PendingIntent? = null,
         override val contentIntent: PendingIntent? = null
@@ -147,6 +164,16 @@ sealed interface IslandActivity {
         override val contentIntent: PendingIntent? = null
     ) : IslandActivity {
         override val priority: Int = 68
+    }
+
+    data class VoiceRecordActivity(
+        override val id: String,
+        val appName: String,
+        val startTimeMs: Long,
+        val icon: Bitmap? = null,
+        override val contentIntent: PendingIntent? = null
+    ) : IslandActivity {
+        override val priority: Int = 67
     }
 
     data class CalendarActivity(
@@ -168,6 +195,31 @@ sealed interface IslandActivity {
         val supportsStrength: Boolean = false
     ) : IslandActivity {
         override val priority: Int = 65
+    }
+
+    data class SportsActivity(
+        override val id: String,
+        val league: String,
+        val teamA: String,
+        val teamB: String,
+        val scoreA: String,
+        val scoreB: String,
+        val statusText: String,
+        val icon: Bitmap? = null,
+        override val contentIntent: PendingIntent? = null
+    ) : IslandActivity {
+        override val priority: Int = 64
+    }
+
+    data class HealthActivity(
+        override val id: String,
+        val title: String,
+        val metricsText: String,
+        val startTimeMs: Long,
+        val icon: Bitmap? = null,
+        override val contentIntent: PendingIntent? = null
+    ) : IslandActivity {
+        override val priority: Int = 63
     }
 
     data class LiveUpdateActivity(
@@ -210,6 +262,16 @@ sealed interface IslandActivity {
         val expiresAtMs: Long = System.currentTimeMillis() + 6000L
     ) : IslandActivity {
         override val priority: Int = 40
+    }
+
+    data class SystemStatsActivity(
+        override val id: String = "system_stats",
+        val downKbps: Int,
+        val upKbps: Int,
+        val freeRamMb: Int,
+        val tempC: Float?
+    ) : IslandActivity {
+        override val priority: Int = 35
     }
 }
 

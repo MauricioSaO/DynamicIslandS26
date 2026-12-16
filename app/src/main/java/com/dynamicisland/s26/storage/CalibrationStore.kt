@@ -16,6 +16,8 @@ object CalibrationStore {
     private const val KEY_HAPTICS = "haptics"
     private const val KEY_AUTO_BOOT = "auto_boot"
     private const val KEY_PRIVACY_HIDE_BODY = "privacy_hide_body"
+    private const val KEY_SYSTEM_STATS = "system_stats"
+    private const val KEY_MUTED_PACKAGES = "muted_packages"
 
     fun load(context: Context): CalibrationConfig {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -25,6 +27,7 @@ object CalibrationStore {
         val idleName = prefs.getString(KEY_IDLE_STYLE, IdleStyle.HIDDEN.name)
         val idleStyle = runCatching { IdleStyle.valueOf(idleName ?: "") }
             .getOrDefault(IdleStyle.HIDDEN)
+        val muted = prefs.getStringSet(KEY_MUTED_PACKAGES, emptySet())?.toSet() ?: emptySet()
         return CalibrationConfig(
             offsetXDp = prefs.getFloat(KEY_OFFSET_X, 0f),
             offsetYDp = prefs.getFloat(KEY_OFFSET_Y, 0f),
@@ -34,7 +37,9 @@ object CalibrationStore {
             idleStyle = idleStyle,
             hapticsEnabled = prefs.getBoolean(KEY_HAPTICS, true),
             autoStartOnBoot = prefs.getBoolean(KEY_AUTO_BOOT, true),
-            privacyHideBody = prefs.getBoolean(KEY_PRIVACY_HIDE_BODY, false)
+            privacyHideBody = prefs.getBoolean(KEY_PRIVACY_HIDE_BODY, false),
+            showSystemStats = prefs.getBoolean(KEY_SYSTEM_STATS, false),
+            mutedPackages = muted
         )
     }
 
@@ -49,6 +54,8 @@ object CalibrationStore {
             .putBoolean(KEY_HAPTICS, config.hapticsEnabled)
             .putBoolean(KEY_AUTO_BOOT, config.autoStartOnBoot)
             .putBoolean(KEY_PRIVACY_HIDE_BODY, config.privacyHideBody)
+            .putBoolean(KEY_SYSTEM_STATS, config.showSystemStats)
+            .putStringSet(KEY_MUTED_PACKAGES, config.mutedPackages)
             .apply()
     }
 }

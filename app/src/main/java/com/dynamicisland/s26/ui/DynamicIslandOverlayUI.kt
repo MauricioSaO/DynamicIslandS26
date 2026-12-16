@@ -3,6 +3,7 @@ package com.dynamicisland.s26.ui
 import android.app.RemoteInput
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Bundle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -57,10 +58,15 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsBike
+import androidx.compose.material.icons.rounded.DirectionsRun
+import androidx.compose.material.icons.rounded.DoNotDisturbOff
+import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.FiberManualRecord
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.OpenInNew
@@ -68,8 +74,11 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SportsSoccer
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.Icon
@@ -116,6 +125,7 @@ import com.dynamicisland.s26.model.IslandActivity
 import com.dynamicisland.s26.model.IslandMode
 import com.dynamicisland.s26.model.IslandTheme
 import com.dynamicisland.s26.model.IslandUiState
+import com.dynamicisland.s26.monitor.TimerManager
 import com.dynamicisland.s26.state.IslandStateManager
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -196,7 +206,10 @@ fun DynamicIslandOverlay(
         primary is IslandActivity.TorchActivity -> Brush.linearGradient(listOf(AppleOrange.copy(0.65f), AppleOrange.copy(0.65f)))
         primary is IslandActivity.CallActivity -> Brush.linearGradient(listOf(AppleGreen.copy(0.65f), AppleGreen.copy(0.65f)))
         primary is IslandActivity.ScreenRecordingActivity -> Brush.linearGradient(listOf(AppleRed.copy(0.75f), AppleRed.copy(0.75f)))
+        primary is IslandActivity.VoiceRecordActivity -> Brush.linearGradient(listOf(AppleRed.copy(0.65f), AppleRed.copy(0.65f)))
         primary is IslandActivity.NavigationActivity -> Brush.linearGradient(listOf(AppleGreen.copy(0.65f), AppleGreen.copy(0.65f)))
+        primary is IslandActivity.HealthActivity -> Brush.linearGradient(listOf(AppleGreen.copy(0.65f), AppleGreen.copy(0.65f)))
+        primary is IslandActivity.SportsActivity -> Brush.linearGradient(listOf(AppleBlue.copy(0.65f), AppleBlue.copy(0.65f)))
         primary is IslandActivity.CalendarActivity -> Brush.linearGradient(listOf(ApplePurple.copy(0.65f), ApplePurple.copy(0.65f)))
         primary is IslandActivity.TransientAlert -> {
             val c = alertColor(primary.type).copy(alpha = 0.65f)
@@ -366,15 +379,20 @@ private fun CompactContent(
                 when (activity) {
                     is IslandActivity.MediaActivity -> AlbumArtThumb(activity.albumArt, 22.dp)
                     is IslandActivity.CallActivity -> Icon(Icons.Rounded.Call, null, tint = AppleGreen, modifier = Modifier.size(16.dp))
+                    is IslandActivity.ScreenshotActivity -> Icon(Icons.Rounded.PhotoCamera, null, tint = AppleBlue, modifier = Modifier.size(16.dp))
                     is IslandActivity.ScreenRecordingActivity -> Icon(Icons.Rounded.FiberManualRecord, null, tint = AppleRed, modifier = Modifier.size(16.dp))
+                    is IslandActivity.VoiceRecordActivity -> Icon(Icons.Rounded.Mic, null, tint = AppleRed, modifier = Modifier.size(16.dp))
                     is IslandActivity.TimerActivity -> Icon(Icons.Rounded.Timer, null, tint = AppleOrange, modifier = Modifier.size(16.dp))
                     is IslandActivity.NavigationActivity -> IconThumbOrFallback(activity.icon, Icons.Rounded.Navigation, AppleGreen, 18.dp)
                     is IslandActivity.CalendarActivity -> Icon(Icons.Rounded.CalendarToday, null, tint = ApplePurple, modifier = Modifier.size(16.dp))
                     is IslandActivity.TorchActivity -> Icon(Icons.Rounded.FlashlightOn, null, tint = AppleOrange, modifier = Modifier.size(18.dp))
+                    is IslandActivity.SportsActivity -> Icon(Icons.Rounded.SportsSoccer, null, tint = AppleBlue, modifier = Modifier.size(16.dp))
+                    is IslandActivity.HealthActivity -> Icon(Icons.Rounded.DirectionsRun, null, tint = AppleGreen, modifier = Modifier.size(16.dp))
                     is IslandActivity.LiveUpdateActivity -> IconThumbOrFallback(activity.icon, Icons.Rounded.Notifications, AppleBlue, 18.dp)
                     is IslandActivity.NotificationBanner -> IconThumbOrFallback(activity.icon, Icons.Rounded.Notifications, Color.White, 18.dp)
                     is IslandActivity.TransientAlert -> AlertIcon(activity.type, 18.dp)
                     is IslandActivity.GlanceActivity -> Icon(Icons.Rounded.Schedule, null, tint = AppleBlue, modifier = Modifier.size(16.dp))
+                    is IslandActivity.SystemStatsActivity -> Icon(Icons.Rounded.Speed, null, tint = AppleBlue, modifier = Modifier.size(16.dp))
                 }
             }
         }
@@ -392,8 +410,16 @@ private fun CompactContent(
                 when (activity) {
                     is IslandActivity.MediaActivity -> AudioWaveform(isPlaying = activity.isPlaying)
                     is IslandActivity.CallActivity -> LiveChronometerText(activity.startTimeMs, isCountDown = false, color = AppleGreen)
+                    is IslandActivity.ScreenshotActivity -> Text("Print", color = AppleBlue, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     is IslandActivity.ScreenRecordingActivity -> LiveChronometerText(activity.startTimeMs, isCountDown = false, color = AppleRed)
-                    is IslandActivity.TimerActivity -> LiveChronometerText(activity.baseTimeMs, isCountDown = activity.isCountDown, color = AppleOrange)
+                    is IslandActivity.VoiceRecordActivity -> LiveChronometerText(activity.startTimeMs, isCountDown = false, color = AppleRed)
+                    is IslandActivity.TimerActivity -> {
+                        if (activity.isPaused) {
+                            Text(formatDurationMs(activity.pausedElapsedMs), color = AppleOrange, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        } else {
+                            LiveChronometerText(activity.baseTimeMs, isCountDown = activity.isCountDown, color = AppleOrange)
+                        }
+                    }
                     is IslandActivity.NavigationActivity -> Text(
                         activity.distanceOrEta.ifBlank { activity.instruction },
                         color = AppleGreen,
@@ -404,9 +430,13 @@ private fun CompactContent(
                     )
                     is IslandActivity.CalendarActivity -> LiveChronometerText(activity.beginMs, isCountDown = true, color = ApplePurple)
                     is IslandActivity.TorchActivity -> Text("Ativa", color = AppleOrange, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    is IslandActivity.SportsActivity -> Text("${activity.scoreA}×${activity.scoreB}", color = AppleBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    is IslandActivity.HealthActivity -> LiveChronometerText(activity.startTimeMs, isCountDown = false, color = AppleGreen)
                     is IslandActivity.LiveUpdateActivity -> {
-                        val pct = if (activity.maxProgress > 0) "${(activity.progress * 100) / activity.maxProgress}%" else "•"
-                        Text(pct, color = AppleBlue, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        val txt = activity.etaText.ifBlank {
+                            if (activity.maxProgress > 0) "${(activity.progress * 100) / activity.maxProgress}%" else "•"
+                        }
+                        Text(txt, color = AppleOrange, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                     is IslandActivity.NotificationBanner -> Text(
                         activity.title,
@@ -424,6 +454,7 @@ private fun CompactContent(
                         overflow = TextOverflow.Ellipsis
                     )
                     is IslandActivity.GlanceActivity -> Text("${activity.batteryPercent}%", color = AppleBlue, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    is IslandActivity.SystemStatsActivity -> Text("↓${activity.downKbps}K", color = AppleBlue, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
 
                 if (cameraDot) Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(AppleGreen))
@@ -439,10 +470,13 @@ private fun SecondaryBubbleIcon(activity: IslandActivity) {
         is IslandActivity.MediaActivity -> AlbumArtThumb(activity.albumArt, 22.dp)
         is IslandActivity.CallActivity -> Icon(Icons.Rounded.Call, null, tint = AppleGreen, modifier = Modifier.size(16.dp))
         is IslandActivity.ScreenRecordingActivity -> Icon(Icons.Rounded.FiberManualRecord, null, tint = AppleRed, modifier = Modifier.size(16.dp))
+        is IslandActivity.VoiceRecordActivity -> Icon(Icons.Rounded.Mic, null, tint = AppleRed, modifier = Modifier.size(16.dp))
         is IslandActivity.TimerActivity -> Icon(Icons.Rounded.Timer, null, tint = AppleOrange, modifier = Modifier.size(16.dp))
         is IslandActivity.NavigationActivity -> Icon(Icons.Rounded.Navigation, null, tint = AppleGreen, modifier = Modifier.size(16.dp))
         is IslandActivity.CalendarActivity -> Icon(Icons.Rounded.CalendarToday, null, tint = ApplePurple, modifier = Modifier.size(16.dp))
         is IslandActivity.TorchActivity -> Icon(Icons.Rounded.FlashlightOn, null, tint = AppleOrange, modifier = Modifier.size(16.dp))
+        is IslandActivity.SportsActivity -> Icon(Icons.Rounded.SportsSoccer, null, tint = AppleBlue, modifier = Modifier.size(16.dp))
+        is IslandActivity.HealthActivity -> Icon(Icons.Rounded.DirectionsRun, null, tint = AppleGreen, modifier = Modifier.size(16.dp))
         is IslandActivity.LiveUpdateActivity -> IconThumbOrFallback(activity.icon, Icons.Rounded.Notifications, AppleBlue, 18.dp)
         else -> Icon(Icons.Rounded.Notifications, null, tint = Color.White, modifier = Modifier.size(16.dp))
     }
@@ -466,15 +500,20 @@ private fun ExpandedContent(
             when (activity) {
                 is IslandActivity.MediaActivity -> ExpandedMedia(activity)
                 is IslandActivity.CallActivity -> ExpandedCall(activity)
+                is IslandActivity.ScreenshotActivity -> ExpandedScreenshot(activity)
                 is IslandActivity.ScreenRecordingActivity -> ExpandedScreenRecording(activity)
+                is IslandActivity.VoiceRecordActivity -> ExpandedVoiceRecord(activity)
                 is IslandActivity.TimerActivity -> ExpandedTimer(activity)
                 is IslandActivity.NavigationActivity -> ExpandedNavigation(activity)
                 is IslandActivity.CalendarActivity -> ExpandedCalendar(activity)
                 is IslandActivity.TorchActivity -> ExpandedTorch(activity)
+                is IslandActivity.SportsActivity -> ExpandedSports(activity)
+                is IslandActivity.HealthActivity -> ExpandedHealth(activity)
                 is IslandActivity.LiveUpdateActivity -> ExpandedLiveUpdate(activity)
                 is IslandActivity.NotificationBanner -> ExpandedNotification(activity, onRequestKeyboardFocus)
                 is IslandActivity.TransientAlert -> ExpandedAlert(activity)
                 is IslandActivity.GlanceActivity -> ExpandedGlance(activity)
+                is IslandActivity.SystemStatsActivity -> ExpandedSystemStats(activity)
             }
         }
 
@@ -549,15 +588,20 @@ private fun StackPeekList(items: List<IslandActivity>) {
             val (title, subtitle, rightValue, badgeColor) = when (act) {
                 is IslandActivity.MediaActivity -> listOf(act.title, act.artist, if (act.isPlaying) "▶" else "❚❚", AppleBlue)
                 is IslandActivity.CallActivity -> listOf(act.callerName, act.statusText, "Em chamada", AppleGreen)
+                is IslandActivity.ScreenshotActivity -> listOf("Captura de tela", "Pronta", "Print", AppleBlue)
                 is IslandActivity.ScreenRecordingActivity -> listOf("Gravação de tela", "Ativa", "● REC", AppleRed)
-                is IslandActivity.TimerActivity -> listOf(act.label, "Timer", "Ativo", AppleOrange)
+                is IslandActivity.VoiceRecordActivity -> listOf("Gravador de Voz", act.appName, "Gravando", AppleRed)
+                is IslandActivity.TimerActivity -> listOf(act.label, if (act.isStopwatch) "Cronômetro" else "Timer", if (act.isPaused) "Pausado" else "Ativo", AppleOrange)
                 is IslandActivity.NavigationActivity -> listOf(act.instruction, act.appName, act.distanceOrEta, AppleGreen)
                 is IslandActivity.CalendarActivity -> listOf(act.title, act.location.ifBlank { "Agenda" }, "Em breve", ApplePurple)
                 is IslandActivity.TorchActivity -> listOf("Lanterna", "Brilho ${act.strengthLevel}/${act.maxStrengthLevel}", "Ativa", AppleOrange)
+                is IslandActivity.SportsActivity -> listOf("${act.teamA} × ${act.teamB}", act.statusText, "${act.scoreA}×${act.scoreB}", AppleBlue)
+                is IslandActivity.HealthActivity -> listOf(act.title, act.metricsText, "Treino", AppleGreen)
                 is IslandActivity.LiveUpdateActivity -> listOf(act.title, act.subtitle, act.etaText.ifBlank { "${act.progress}%" }, AppleOrange)
                 is IslandActivity.NotificationBanner -> listOf(act.title, act.text, act.appName, AppleGreen)
                 is IslandActivity.TransientAlert -> listOf(act.title, act.subtitle, act.levelPercent?.let { "$it%" } ?: "", alertColor(act.type))
                 is IslandActivity.GlanceActivity -> listOf("Glance", "Resumo", "${act.batteryPercent}%", AppleBlue)
+                is IslandActivity.SystemStatsActivity -> listOf("Sistema", "RAM ${act.freeRamMb}MB", "↓${act.downKbps}K", AppleBlue)
             }
             Row(
                 modifier = Modifier
@@ -725,6 +769,129 @@ private fun ExpandedScreenRecording(rec: IslandActivity.ScreenRecordingActivity)
 
 @Composable
 private fun ExpandedTimer(timer: IslandActivity.TimerActivity) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier.size(42.dp).clip(CircleShape).background(AppleOrange.copy(alpha = 0.2f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Timer, null, tint = AppleOrange, modifier = Modifier.size(24.dp))
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    Text(timer.label, color = Color(0xFFA1A1AA), fontSize = 12.sp)
+                    if (timer.isPaused) {
+                        Text(formatDurationMs(timer.pausedElapsedMs), color = AppleOrange, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                    } else {
+                        LiveChronometerText(timer.baseTimeMs, isCountDown = timer.isCountDown, color = AppleOrange, fontSizeSp = 22)
+                    }
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (timer.isLocal) {
+                    if (timer.isStopwatch) {
+                        IconButton(onClick = { TimerManager.addLap(timer.id) }, modifier = Modifier.size(38.dp).clip(CircleShape).background(Color(0xFF2C2C32))) {
+                            Icon(Icons.Rounded.Flag, "Volta", tint = Color.White, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    IconButton(onClick = { TimerManager.togglePause(timer.id) }, modifier = Modifier.size(38.dp).clip(CircleShape).background(AppleOrange.copy(alpha = 0.25f))) {
+                        Icon(if (timer.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, "Pausar", tint = AppleOrange)
+                    }
+                    IconButton(onClick = { TimerManager.cancel(timer.id) }, modifier = Modifier.size(38.dp).clip(CircleShape).background(Color(0xFF2C2C32))) {
+                        Icon(Icons.Rounded.Close, "Cancelar", tint = Color.White)
+                    }
+                } else {
+                    timer.toggleIntent?.let { intent ->
+                        IconButton(onClick = { runCatching { intent.send() } }, modifier = Modifier.size(40.dp).clip(CircleShape).background(AppleOrange.copy(alpha = 0.25f))) {
+                            Icon(Icons.Rounded.Pause, "Pausar", tint = AppleOrange)
+                        }
+                    }
+                    timer.cancelIntent?.let { intent ->
+                        IconButton(onClick = { runCatching { intent.send() } }, modifier = Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF2C2C32))) {
+                            Icon(Icons.Rounded.Close, "Cancelar", tint = Color.White)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (timer.laps.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                timer.laps.forEachIndexed { idx, lapMs ->
+                    Text(
+                        text = "#${timer.laps.size - idx} ${formatDurationMs(lapMs)}",
+                        color = Color(0xFFD4D4D8),
+                        fontSize = 11.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF1F1F24))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpandedScreenshot(shot: IslandActivity.ScreenshotActivity) {
+    val context = LocalContext.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            AlbumArtThumb(shot.thumbnail, 48.dp, corner = 10.dp)
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+                Text("Captura de tela", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text("Salva na galeria", color = Color(0xFFA1A1AA), fontSize = 12.sp)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IconButton(
+                onClick = {
+                    val uri = Uri.parse(shot.uriString)
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/*"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching {
+                        context.startActivity(Intent.createChooser(shareIntent, "Compartilhar").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                    IslandStateManager.dismissCurrent()
+                },
+                modifier = Modifier.size(38.dp).clip(CircleShape).background(AppleBlue.copy(alpha = 0.22f))
+            ) {
+                Icon(Icons.Rounded.Share, "Compartilhar", tint = AppleBlue, modifier = Modifier.size(18.dp))
+            }
+            IconButton(
+                onClick = {
+                    val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(Uri.parse(shot.uriString), "image/*")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching { context.startActivity(viewIntent) }
+                    IslandStateManager.dismissCurrent()
+                },
+                modifier = Modifier.size(38.dp).clip(CircleShape).background(Color(0xFF232328))
+            ) {
+                Icon(Icons.Rounded.OpenInNew, "Abrir", tint = Color.White, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpandedVoiceRecord(voice: IslandActivity.VoiceRecordActivity) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -732,28 +899,108 @@ private fun ExpandedTimer(timer: IslandActivity.TimerActivity) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                modifier = Modifier.size(42.dp).clip(CircleShape).background(AppleOrange.copy(alpha = 0.2f)),
+                modifier = Modifier.size(42.dp).clip(CircleShape).background(AppleRed.copy(alpha = 0.2f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.Timer, null, tint = AppleOrange, modifier = Modifier.size(24.dp))
+                Icon(Icons.Rounded.Mic, null, tint = AppleRed, modifier = Modifier.size(22.dp))
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column {
-                Text(timer.label, color = Color(0xFFA1A1AA), fontSize = 12.sp)
-                LiveChronometerText(timer.baseTimeMs, isCountDown = timer.isCountDown, color = AppleOrange, fontSizeSp = 22)
+                Text("Gravador de Voz", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(voice.appName, color = Color(0xFFA1A1AA), fontSize = 12.sp)
             }
         }
+        LiveChronometerText(voice.startTimeMs, isCountDown = false, color = AppleRed, fontSizeSp = 18)
+    }
+}
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            timer.toggleIntent?.let { intent ->
-                IconButton(onClick = { runCatching { intent.send() } }, modifier = Modifier.size(40.dp).clip(CircleShape).background(AppleOrange.copy(alpha = 0.25f))) {
-                    Icon(Icons.Rounded.Pause, "Pausar", tint = AppleOrange)
+@Composable
+private fun ExpandedSports(sports: IslandActivity.SportsActivity) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(sports.league, color = AppleBlue, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text(sports.statusText, color = Color(0xFFA1A1AA), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(sports.teamA, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                text = "${sports.scoreA}  ×  ${sports.scoreB}",
+                color = Color.White,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 12.dp)
+            )
+            Text(
+                sports.teamB,
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.End
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExpandedHealth(health: IslandActivity.HealthActivity) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            Box(
+                modifier = Modifier.size(42.dp).clip(CircleShape).background(AppleGreen.copy(alpha = 0.2f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.DirectionsRun, null, tint = AppleGreen, modifier = Modifier.size(22.dp))
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+                Text(health.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                if (health.metricsText.isNotBlank()) {
+                    Text(health.metricsText, color = Color(0xFFA1A1AA), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            timer.cancelIntent?.let { intent ->
-                IconButton(onClick = { runCatching { intent.send() } }, modifier = Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF2C2C32))) {
-                    Icon(Icons.Rounded.Close, "Cancelar", tint = Color.White)
-                }
+        }
+        LiveChronometerText(health.startTimeMs, isCountDown = false, color = AppleGreen, fontSizeSp = 17)
+    }
+}
+
+@Composable
+private fun ExpandedSystemStats(stats: IslandActivity.SystemStatsActivity) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column {
+            Text("Download", color = Color(0xFF8E8E93), fontSize = 11.sp)
+            Text("${stats.downKbps} KB/s", color = AppleGreen, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+        Column {
+            Text("Upload", color = Color(0xFF8E8E93), fontSize = 11.sp)
+            Text("${stats.upKbps} KB/s", color = AppleBlue, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+        Column {
+            Text("RAM livre", color = Color(0xFF8E8E93), fontSize = 11.sp)
+            Text("${stats.freeRamMb} MB", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        }
+        stats.tempC?.let { t ->
+            Column(horizontalAlignment = Alignment.End) {
+                Text("Bat.", color = Color(0xFF8E8E93), fontSize = 11.sp)
+                Text("%.1f°C".format(t), color = AppleOrange, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -1317,6 +1564,8 @@ private fun AlertIcon(type: IslandActivity.TransientAlert.AlertType, size: Dp) {
         IslandActivity.TransientAlert.AlertType.RINGER_SILENT -> Icons.AutoMirrored.Rounded.VolumeOff to AppleRed
         IslandActivity.TransientAlert.AlertType.RINGER_VIBRATE -> Icons.Rounded.Vibration to AppleOrange
         IslandActivity.TransientAlert.AlertType.RINGER_NORMAL -> Icons.AutoMirrored.Rounded.VolumeUp to AppleGreen
+        IslandActivity.TransientAlert.AlertType.DND_ON -> Icons.Rounded.DoNotDisturbOn to ApplePurple
+        IslandActivity.TransientAlert.AlertType.DND_OFF -> Icons.Rounded.DoNotDisturbOff to AppleGreen
         IslandActivity.TransientAlert.AlertType.SCREENSHOT -> Icons.Rounded.PhotoCamera to AppleBlue
     }
     Icon(icon, null, tint = color, modifier = Modifier.size(size))
@@ -1325,13 +1574,22 @@ private fun AlertIcon(type: IslandActivity.TransientAlert.AlertType, size: Dp) {
 private fun alertColor(type: IslandActivity.TransientAlert.AlertType): Color = when (type) {
     IslandActivity.TransientAlert.AlertType.CHARGING,
     IslandActivity.TransientAlert.AlertType.FULL_BATTERY,
-    IslandActivity.TransientAlert.AlertType.RINGER_NORMAL -> AppleGreen
+    IslandActivity.TransientAlert.AlertType.RINGER_NORMAL,
+    IslandActivity.TransientAlert.AlertType.DND_OFF -> AppleGreen
     IslandActivity.TransientAlert.AlertType.LOW_BATTERY,
     IslandActivity.TransientAlert.AlertType.RINGER_SILENT -> AppleRed
     IslandActivity.TransientAlert.AlertType.BLUETOOTH_CONNECTED,
     IslandActivity.TransientAlert.AlertType.SCREENSHOT -> AppleBlue
+    IslandActivity.TransientAlert.AlertType.DND_ON -> ApplePurple
     IslandActivity.TransientAlert.AlertType.POWER_SAVING,
     IslandActivity.TransientAlert.AlertType.RINGER_VIBRATE -> AppleOrange
+}
+
+private fun formatDurationMs(ms: Long): String {
+    val totalSec = (ms.coerceAtLeast(0L) / 1000L)
+    val min = totalSec / 60
+    val sec = totalSec % 60
+    return "%02d:%02d".format(min, sec)
 }
 
 @Composable

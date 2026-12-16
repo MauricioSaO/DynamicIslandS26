@@ -102,10 +102,46 @@ class IslandNotificationListener : NotificationListenerService() {
         IslandStateManager.mediaActionHandler = null
     }
 
+    private val deliveryAndRidePackages = setOf(
+        "com.ubercab",
+        "com.ubercab.eats",
+        "com.taxis99",
+        "br.com.brainweb.ifood",
+        "com.grability.rappi",
+        "com.ubercab.driver",
+        "com.application.zomato",
+        "in.swiggy.android"
+    )
+
+    private var lastInterruptionFilter: Int? = null
+
+    override fun onInterruptionFilterChanged(interruptionFilter: Int) {
+        super.onInterruptionFilterChanged(interruptionFilter)
+        if (lastInterruptionFilter == null) {
+            lastInterruptionFilter = interruptionFilter
+            return
+        }
+        if (lastInterruptionFilter == interruptionFilter) return
+        lastInterruptionFilter = interruptionFilter
+
+        val isDnd = interruptionFilter != INTERRUPTION_FILTER_ALL
+        IslandStateManager.upsertActivity(
+            IslandActivity.TransientAlert(
+                id = "dnd_mode",
+                type = if (isDnd) IslandActivity.TransientAlert.AlertType.DND_ON
+                else IslandActivity.TransientAlert.AlertType.DND_OFF,
+                title = if (isDnd) "Não Perturbe" else "Não Perturbe desativado",
+                subtitle = if (isDnd) "Ativado" else "",
+                expiresAtMs = System.currentTimeMillis() + 2800L
+            )
+        )
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val notification = sbn?.notification ?: return
         val pkg = sbn.packageName ?: return
         if (pkg == packageName) return
+        if (pkg in IslandStateManager.uiState.value.calibration.mutedPackages) return
 
         val extras = notification.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
@@ -146,7 +182,62 @@ class IslandNotificationListener : NotificationListenerService() {
             return
         }
 
-        // 2. Timer / Cronômetro / Alarme
+        // 2. Gravador de Voz Samsung (Now Bar)
+        if (sbn.isOngoing && pkg == "com.sec.android.app.voicenote") {
+            IslandStateManager.upsertActivity(
+                IslandActivity.VoiceRecordActivity(
+                    id = "voice_${sbn.key}",
+                    appName = appName,
+                    startTimeMs = notification.`when`.takeIf { it > 0 } ?: System.currentTimeMillis(),
+                    icon = iconBitmap,
+                    contentIntent = notification.contentIntent
+                )
+            )
+            return
+        }
+
+        // 3. Samsung Health Treino (Now Bar)
+        if (sbn.isOngoing && pkg == "com.sec.android.app.shealth") {
+            IslandStateManager.upsertActivity(
+                IslandActivity.HealthActivity(
+                    id = "health_${sbn.key}",
+                    title = title.ifBlank { "Treino" },
+                    metricsText = text,
+                    startTimeMs = notification.`when`.takeIf { it > 0 } ?: System.currentTimeMillis(),
+                    icon = iconBitmap,
+                    contentIntent = notification.contentIntent
+                )
+            )
+            return
+        }
+
+        // 4. Esportes ao vivo (Now Bar / Google Sports)
+        if (sbn.isOngoing && pkg == "com.google.android.googlequicksearchbox" &&
+            (title.contains(" vs ", true) || title.contains(" - ") || text.contains(" x ", true))
+        ) {
+            val parts = title.split(" vs ", " - ", ignoreCase = true)
+            val teamA = parts.getOrNull(0)?.trim()?.take(12).orEmpty().ifBlank { "Time A" }
+            val teamB = parts.getOrNull(1)?.trim()?.take(12).orEmpty().ifBlank { "Time B" }
+            val nums = Regex("\\d+").findAll(text).map { it.value }.toList()
+            val scoreA = nums.getOrNull(0) ?: "0"
+            val scoreB = nums.getOrNull(1) ?: "0"
+            IslandStateManager.upsertActivity(
+                IslandActivity.SportsActivity(
+                    id = "sports_${sbn.key}",
+                    league = "Ao vivo",
+                    teamA = teamA,
+                    teamB = teamB,
+                    scoreA = scoreA,
+                    scoreB = scoreB,
+                    statusText = text.ifBlank { "Em andamento" },
+                    icon = iconBitmap,
+                    contentIntent = notification.contentIntent
+                )
+            )
+            return
+        }
+
+        // 5. Timer / Cronômetro / Alarme
         val usesChronometer = extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false)
         if (usesChronometer || notification.category == Notification.CATEGORY_ALARM) {
             val isCountDown = extras.getBoolean("android.chronometerCountDown", false)
@@ -168,7 +259,7 @@ class IslandNotificationListener : NotificationListenerService() {
             return
         }
 
-        // 3. Navegação (Google Maps / Waze)
+        // 6. Navegação (Google Maps / Waze)
         if (sbn.isOngoing && (pkg == "com.google.android.apps.maps" || pkg == "com.waze")) {
             if (title.isNotBlank() || text.isNotBlank()) {
                 IslandStateManager.upsertActivity(
@@ -185,21 +276,24 @@ class IslandNotificationListener : NotificationListenerService() {
             }
         }
 
-        // 4. Live Activities (notificações contínuas com barra de progresso: Uber, iFood, downloads)
+        // 7. Live Activities & Delivery / Corridas (Uber, 99, iFood, Rappi, downloads)
         val maxProgress = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
         val progress = extras.getInt(Notification.EXTRA_PROGRESS, 0)
         val indeterminate = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
+        val isDeliveryOrRide = sbn.isOngoing && pkg in deliveryAndRidePackages
 
-        if (sbn.isOngoing && (maxProgress > 0 || indeterminate)) {
+        if (sbn.isOngoing && (maxProgress > 0 || indeterminate || isDeliveryOrRide)) {
+            val etaMatch = Regex("\\d+\\s?min").find("$title $text")?.value.orEmpty()
             IslandStateManager.upsertActivity(
                 IslandActivity.LiveUpdateActivity(
                     id = "live_${sbn.key}",
                     appName = appName,
                     title = title.ifBlank { appName },
                     subtitle = text,
-                    progress = progress,
-                    maxProgress = maxProgress,
-                    isIndeterminate = indeterminate,
+                    etaText = etaMatch,
+                    progress = if (maxProgress > 0) progress else 50,
+                    maxProgress = if (maxProgress > 0) maxProgress else 100,
+                    isIndeterminate = indeterminate && !isDeliveryOrRide,
                     icon = iconBitmap,
                     contentIntent = notification.contentIntent
                 )
@@ -212,7 +306,7 @@ class IslandNotificationListener : NotificationListenerService() {
             return
         }
 
-        // 5. Notificação comum / Mensagem com resposta rápida (RemoteInput)
+        // 8. Notificação comum / Mensagem com resposta rápida (RemoteInput)
         if (title.isBlank() && text.isBlank()) return
 
         val replyAction = notification.actions?.firstNotNullOfOrNull { action ->
@@ -262,6 +356,9 @@ class IslandNotificationListener : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         val key = sbn?.key ?: return
         IslandStateManager.removeActivity("call_$key")
+        IslandStateManager.removeActivity("voice_$key")
+        IslandStateManager.removeActivity("health_$key")
+        IslandStateManager.removeActivity("sports_$key")
         IslandStateManager.removeActivity("timer_$key")
         IslandStateManager.removeActivity("nav_$key")
         IslandStateManager.removeActivity("live_$key")

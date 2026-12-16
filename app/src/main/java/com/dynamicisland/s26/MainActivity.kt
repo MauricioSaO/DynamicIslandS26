@@ -61,6 +61,7 @@ import com.dynamicisland.s26.model.CalibrationConfig
 import com.dynamicisland.s26.model.IdleStyle
 import com.dynamicisland.s26.model.IslandActivity
 import com.dynamicisland.s26.model.IslandTheme
+import com.dynamicisland.s26.monitor.TimerManager
 import com.dynamicisland.s26.service.IslandNotificationListener
 import com.dynamicisland.s26.service.IslandOverlayService
 import com.dynamicisland.s26.state.IslandStateManager
@@ -86,6 +87,12 @@ private fun SetupScreen() {
     val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by IslandStateManager.uiState.collectAsState()
 
+    val mediaPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.READ_MEDIA_IMAGES
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+
     var hasOverlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var hasNotifAccess by remember { mutableStateOf(isNotificationServiceEnabled(context)) }
     var hasRuntimePerms by remember { mutableStateOf(checkRuntimePermissions(context)) }
@@ -95,7 +102,25 @@ private fun SetupScreen() {
                 PackageManager.PERMISSION_GRANTED
         )
     }
+    var hasMediaPerm by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, mediaPerm) == PackageManager.PERMISSION_GRANTED
+        )
+    }
     var showCalibration by remember { mutableStateOf(false) }
+    var showAppFilter by remember { mutableStateOf(false) }
+    val installedApps = remember(showAppFilter) {
+        if (!showAppFilter) emptyList()
+        else {
+            val pm = context.packageManager
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            pm.queryIntentActivities(intent, 0)
+                .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
+                .distinctBy { it.first }
+                .filter { it.first != context.packageName }
+                .sortedBy { it.second.lowercase() }
+        }
+    }
 
     LaunchedEffect(Unit) {
         IslandStateManager.updateCalibration(CalibrationStore.load(context))
@@ -107,6 +132,7 @@ private fun SetupScreen() {
         hasRuntimePerms = checkRuntimePermissions(context)
         hasCalendarPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) ==
             PackageManager.PERMISSION_GRANTED
+        hasMediaPerm = ContextCompat.checkSelfPermission(context, mediaPerm) == PackageManager.PERMISSION_GRANTED
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -117,6 +143,7 @@ private fun SetupScreen() {
                 hasRuntimePerms = checkRuntimePermissions(context)
                 hasCalendarPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) ==
                     PackageManager.PERMISSION_GRANTED
+                hasMediaPerm = ContextCompat.checkSelfPermission(context, mediaPerm) == PackageManager.PERMISSION_GRANTED
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -189,6 +216,15 @@ private fun SetupScreen() {
             granted = hasCalendarPerm,
             onClick = {
                 permLauncher.launch(arrayOf(Manifest.permission.READ_CALENDAR))
+            }
+        )
+
+        PermissionCard(
+            title = "5. Capturas de Tela (Opcional)",
+            subtitle = "Mostra miniatura do print na ilha para compartilhar/abrir.",
+            granted = hasMediaPerm,
+            onClick = {
+                permLauncher.launch(arrayOf(mediaPerm))
             }
         )
 
@@ -278,6 +314,34 @@ private fun SetupScreen() {
                     IslandStateManager.updateCalibration(updated)
                     CalibrationStore.save(context, updated)
                 }
+                ToggleRow("Monitor de Sistema (Rede / RAM / °C)", cal.showSystemStats) {
+                    val updated = cal.copy(showSystemStats = it)
+                    IslandStateManager.updateCalibration(updated)
+                    CalibrationStore.save(context, updated)
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Filtro de Apps (${cal.mutedPackages.size} silenciados)", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    TextButton(onClick = { showAppFilter = !showAppFilter }) {
+                        Text(if (showAppFilter) "Ocultar" else "Gerenciar")
+                    }
+                }
+
+                if (showAppFilter) {
+                    installedApps.take(40).forEach { (pkg, label) ->
+                        val enabled = pkg !in cal.mutedPackages
+                        ToggleRow(label, enabled) { allow ->
+                            val nextMuted = if (allow) cal.mutedPackages - pkg else cal.mutedPackages + pkg
+                            val updated = cal.copy(mutedPackages = nextMuted)
+                            IslandStateManager.updateCalibration(updated)
+                            CalibrationStore.save(context, updated)
+                        }
+                    }
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -291,7 +355,6 @@ private fun SetupScreen() {
                 }
 
                 if (showCalibration) {
-                    val cal = uiState.calibration
                     CalibrationSlider(
                         label = "Posição horizontal (X): ${cal.offsetXDp.toInt()} dp",
                         value = cal.offsetXDp,
@@ -343,7 +406,7 @@ private fun SetupScreen() {
 
         if (uiState.isServiceRunning) {
             Text(
-                text = "Testes rápidos (toque para simular na ilha)",
+                text = "Timers e Cronômetro próprios",
                 fontSize = 13.sp,
                 color = Color(0xFFA1A1AA),
                 modifier = Modifier.padding(top = 4.dp)
@@ -353,21 +416,29 @@ private fun SetupScreen() {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
-                    onClick = {
-                        IslandStateManager.upsertActivity(
-                            IslandActivity.TimerActivity(
-                                id = "demo_timer",
-                                label = "Timer Demo",
-                                baseTimeMs = System.currentTimeMillis() + 90_000L,
-                                isCountDown = true
-                            )
-                        )
-                    },
+                    onClick = { TimerManager.startTimer("Timer 1m", 60_000L) },
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text("Timer 1:30")
-                }
+                ) { Text("Timer 1m") }
+                OutlinedButton(
+                    onClick = { TimerManager.startTimer("Timer 5m", 300_000L) },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Timer 5m") }
+                OutlinedButton(
+                    onClick = { TimerManager.startStopwatch() },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Cronômetro") }
+            }
 
+            Text(
+                text = "Testes rápidos e Now Bar",
+                fontSize = 13.sp,
+                color = Color(0xFFA1A1AA),
+                modifier = Modifier.padding(top = 4.dp)
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedButton(
                     onClick = {
                         IslandStateManager.upsertActivity(
@@ -385,30 +456,7 @@ private fun SetupScreen() {
                         )
                     },
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text("Carga 25W")
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        IslandStateManager.upsertActivity(
-                            IslandActivity.NavigationActivity(
-                                id = "demo_nav",
-                                appName = "Google Maps",
-                                instruction = "Vire à direita na Av. Paulista",
-                                distanceOrEta = "250 m"
-                            )
-                        )
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Maps")
-                }
+                ) { Text("Carga 25W") }
 
                 OutlinedButton(
                     onClick = {
@@ -426,9 +474,43 @@ private fun SetupScreen() {
                         )
                     },
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text("Entrega 11m")
-                }
+                ) { Text("Entrega 11m") }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        IslandStateManager.upsertActivity(
+                            IslandActivity.SportsActivity(
+                                id = "demo_sports",
+                                league = "Brasileirão • Ao vivo",
+                                teamA = "Flamengo",
+                                teamB = "Palmeiras",
+                                scoreA = "2",
+                                scoreB = "1",
+                                statusText = "2º Tempo • 78'"
+                            )
+                        )
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Esportes") }
+
+                OutlinedButton(
+                    onClick = {
+                        IslandStateManager.upsertActivity(
+                            IslandActivity.HealthActivity(
+                                id = "demo_health",
+                                title = "Corrida ao ar livre",
+                                metricsText = "4.2 km • 142 bpm",
+                                startTimeMs = System.currentTimeMillis() - 920_000L
+                            )
+                        )
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Saúde") }
             }
 
             Row(
@@ -438,9 +520,7 @@ private fun SetupScreen() {
                 OutlinedButton(
                     onClick = { IslandStateManager.triggerGlance() },
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text("Glance")
-                }
+                ) { Text("Glance") }
 
                 OutlinedButton(
                     onClick = {
@@ -455,9 +535,7 @@ private fun SetupScreen() {
                         )
                     },
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text("Reunião")
-                }
+                ) { Text("Reunião") }
             }
         }
     }

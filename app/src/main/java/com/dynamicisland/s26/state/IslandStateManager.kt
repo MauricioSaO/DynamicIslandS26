@@ -160,9 +160,10 @@ object IslandStateManager {
         activities.entries.removeIf { (_, act) ->
             when (act) {
                 is IslandActivity.TransientAlert -> act.expiresAtMs <= now
+                is IslandActivity.ScreenshotActivity -> act.expiresAtMs <= now
                 is IslandActivity.NotificationBanner -> act.expiresAtMs <= now
                 is IslandActivity.GlanceActivity -> act.expiresAtMs <= now
-                is IslandActivity.TimerActivity -> act.isCountDown && (act.baseTimeMs + 3000L) <= now
+                is IslandActivity.TimerActivity -> act.isCountDown && !act.isPaused && (act.baseTimeMs + 3000L) <= now
                 else -> false
             }
         }
@@ -171,8 +172,10 @@ object IslandStateManager {
         val primary = sorted.firstOrNull()
         val secondary = sorted.getOrNull(1)?.takeIf {
             it !is IslandActivity.TransientAlert &&
+                it !is IslandActivity.ScreenshotActivity &&
                 it !is IslandActivity.NotificationBanner &&
-                it !is IslandActivity.GlanceActivity
+                it !is IslandActivity.GlanceActivity &&
+                it !is IslandActivity.SystemStatsActivity
         }
 
         _uiState.update { current ->
@@ -199,9 +202,10 @@ object IslandStateManager {
         val nextExpiry = activities.values.mapNotNull { act ->
             when (act) {
                 is IslandActivity.TransientAlert -> act.expiresAtMs
+                is IslandActivity.ScreenshotActivity -> act.expiresAtMs
                 is IslandActivity.NotificationBanner -> act.expiresAtMs
                 is IslandActivity.GlanceActivity -> act.expiresAtMs
-                is IslandActivity.TimerActivity -> if (act.isCountDown) act.baseTimeMs + 3000L else null
+                is IslandActivity.TimerActivity -> if (act.isCountDown && !act.isPaused) act.baseTimeMs + 3000L else null
                 else -> null
             }
         }.minOrNull() ?: return

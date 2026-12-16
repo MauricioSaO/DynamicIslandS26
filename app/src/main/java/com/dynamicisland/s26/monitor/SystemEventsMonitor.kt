@@ -33,6 +33,9 @@ class SystemEventsMonitor(
     private var lowBatteryWarned = false
     private var fullBatteryWarned = false
     private var lastBatteryPercent = 100
+    @Volatile
+    var lastBatteryTempC: Float? = null
+        private set
     private var screenRecordCallback: Consumer<Int>? = null
     private val powerHistory = ArrayDeque<Float>()
     private var lastTorchCameraId: String? = null
@@ -229,6 +232,7 @@ class SystemEventsMonitor(
         } else null
         val tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)
         val tempC = if (tempTenths > 0) tempTenths / 10f else null
+        if (tempC != null) lastBatteryTempC = tempC
         val remainingMs = runCatching { batteryManager.computeChargeTimeRemaining() }.getOrDefault(-1L)
         val remainingMin = if (remainingMs > 0L) (remainingMs / 60_000L).coerceAtLeast(1L) else null
 
