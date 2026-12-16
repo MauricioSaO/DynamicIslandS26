@@ -58,7 +58,8 @@ data class CalibrationConfig(
     val motionPreset: MotionPreset = MotionPreset.NATURAL,
     val matchSystemAnimationSpeed: Boolean = true,
     val blendSeamlessStatusBar: Boolean = false,
-    val blendReplacePopups: Boolean = false
+    val blendReplacePopups: Boolean = false,
+    val touchDebug: Boolean = false
 )
 
 data class RemoteReplyAction(
@@ -71,7 +72,9 @@ data class CutoutGeometry(
     val centerX: Int = 540,
     val topY: Int = 24,
     val widthPx: Int = 72,
-    val heightPx: Int = 72
+    val heightPx: Int = 72,
+    /** Altura real da barra de status (insets), usada para posicionar a faixa de toque. */
+    val statusBarPx: Int = 0
 )
 
 sealed interface IslandActivity {
@@ -297,6 +300,17 @@ sealed interface IslandActivity {
         override val priority: Int = 35
     }
 }
+
+/** Diagnóstico de toque: o que a janela da ilha recebeu. */
+data class TouchDebugInfo(
+    val count: Int = 0,
+    val outsideCount: Int = 0,
+    val lastAction: String = "-",
+    val lastX: Int = 0,
+    val lastY: Int = 0,
+    val windowWidth: Int = 0,
+    val windowHeight: Int = 0
+)
 
 data class PrivacyIndicators(
     val cameraActive: Boolean = false,

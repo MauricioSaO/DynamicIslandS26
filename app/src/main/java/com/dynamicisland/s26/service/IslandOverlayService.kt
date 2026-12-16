@@ -163,6 +163,18 @@ class IslandOverlayService :
         // Toque fora da ilha (ACTION_OUTSIDE) recolhe um card aberto, como na Dynamic Island.
         val root = object : FrameLayout(this) {
             override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                if (IslandStateManager.uiState.value.calibration.touchDebug &&
+                    ev.actionMasked != MotionEvent.ACTION_MOVE
+                ) {
+                    IslandStateManager.recordTouch(
+                        action = MotionEvent.actionToString(ev.actionMasked),
+                        x = ev.rawX.toInt(),
+                        y = ev.rawY.toInt(),
+                        windowWidth = width,
+                        windowHeight = height,
+                        outside = ev.actionMasked == MotionEvent.ACTION_OUTSIDE
+                    )
+                }
                 if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
                     IslandStateManager.collapseFromOutsideTouch()
                     return false
@@ -205,13 +217,16 @@ class IslandOverlayService :
         val heightPx = rect?.height()?.takeIf { it > 0 } ?: cutout.top.coerceAtLeast(68)
         val widthPx = rect?.width()?.takeIf { it > 0 } ?: 72
         val centerX = rect?.centerX() ?: (metrics.bounds.width() / 2)
+        val statusBarPx = metrics.windowInsets
+            .getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
 
         IslandStateManager.updateCutout(
             CutoutGeometry(
                 centerX = centerX,
                 topY = topY,
                 widthPx = widthPx,
-                heightPx = heightPx
+                heightPx = heightPx,
+                statusBarPx = statusBarPx
             )
         )
     }

@@ -6,6 +6,7 @@ import com.dynamicisland.s26.model.IslandActivity
 import com.dynamicisland.s26.model.IslandMode
 import com.dynamicisland.s26.model.IslandUiState
 import com.dynamicisland.s26.model.PrivacyIndicators
+import com.dynamicisland.s26.model.TouchDebugInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,6 +27,23 @@ object IslandStateManager {
 
     private val _uiState = MutableStateFlow(IslandUiState())
     val uiState: StateFlow<IslandUiState> = _uiState.asStateFlow()
+
+    private val _touchDebug = MutableStateFlow(TouchDebugInfo())
+    val touchDebug: StateFlow<TouchDebugInfo> = _touchDebug.asStateFlow()
+
+    fun recordTouch(action: String, x: Int, y: Int, windowWidth: Int, windowHeight: Int, outside: Boolean) {
+        _touchDebug.update {
+            it.copy(
+                count = it.count + 1,
+                outsideCount = it.outsideCount + if (outside) 1 else 0,
+                lastAction = action,
+                lastX = x,
+                lastY = y,
+                windowWidth = windowWidth,
+                windowHeight = windowHeight
+            )
+        }
+    }
 
     var mediaActionHandler: MediaActionHandler? = null
     var torchOffHandler: ((String) -> Unit)? = null

@@ -380,6 +380,11 @@ private fun SetupScreen() {
                     IslandStateManager.updateCalibration(updated)
                     CalibrationStore.save(context, updated)
                 }
+                ToggleRow("Diagnóstico de toque (mostra faixa e toques)", cal.touchDebug) {
+                    val updated = cal.copy(touchDebug = it)
+                    IslandStateManager.updateCalibration(updated)
+                    CalibrationStore.save(context, updated)
+                }
                 ToggleRow("API local (outros apps postam na ilha)", cal.localApiEnabled) {
                     val updated = cal.copy(localApiEnabled = it)
                     IslandStateManager.updateCalibration(updated)

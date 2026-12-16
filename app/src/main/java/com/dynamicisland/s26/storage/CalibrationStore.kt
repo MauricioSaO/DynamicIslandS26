@@ -25,6 +25,7 @@ object CalibrationStore {
     private const val KEY_MATCH_SYSTEM_SPEED = "match_system_speed"
     private const val KEY_BLEND_STATUS_BAR = "blend_status_bar"
     private const val KEY_BLEND_POPUPS = "blend_popups"
+    private const val KEY_TOUCH_DEBUG = "touch_debug"
 
     fun load(context: Context): CalibrationConfig {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -53,7 +54,8 @@ object CalibrationStore {
                 .getOrDefault(MotionPreset.NATURAL),
             matchSystemAnimationSpeed = prefs.getBoolean(KEY_MATCH_SYSTEM_SPEED, true),
             blendSeamlessStatusBar = prefs.getBoolean(KEY_BLEND_STATUS_BAR, false),
-            blendReplacePopups = prefs.getBoolean(KEY_BLEND_POPUPS, false)
+            blendReplacePopups = prefs.getBoolean(KEY_BLEND_POPUPS, false),
+            touchDebug = prefs.getBoolean(KEY_TOUCH_DEBUG, false)
         )
     }
 
@@ -76,6 +78,7 @@ object CalibrationStore {
             .putBoolean(KEY_MATCH_SYSTEM_SPEED, config.matchSystemAnimationSpeed)
             .putBoolean(KEY_BLEND_STATUS_BAR, config.blendSeamlessStatusBar)
             .putBoolean(KEY_BLEND_POPUPS, config.blendReplacePopups)
+            .putBoolean(KEY_TOUCH_DEBUG, config.touchDebug)
             .apply()
     }
 }

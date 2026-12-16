@@ -109,6 +109,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -209,10 +210,12 @@ fun DynamicIslandOverlay(
     )
 
     // Altura da faixa de toque: do fim da pílula até um pouco abaixo da barra de status.
-    val statusBarHeightDp: Dp = remember {
+    val statusBarHeightDp: Dp = remember(state.cutout.statusBarPx) {
         val id = context.resources.getIdentifier("status_bar_height", "dimen", "android")
-        val px = if (id > 0) context.resources.getDimensionPixelSize(id) else 0
-        with(density) { px.toDp() }
+        val resPx = if (id > 0) context.resources.getDimensionPixelSize(id) else 0
+        // Usa o maior entre o inset real e o recurso: se a faixa começar dentro da barra de
+        // status, o toque vai para a barra e nunca chega à ilha.
+        with(density) { maxOf(resPx, state.cutout.statusBarPx).toDp() }
     }
     val pillBottomDp = topOffsetDp + minPillHeightDp
     val touchStripDp: Dp = if (state.isFullscreen) 0.dp
@@ -400,7 +403,17 @@ fun DynamicIslandOverlay(
                 }
 
                 if (touchStripDp > 0.dp && state.mode != IslandMode.EXPANDED) {
-                    Spacer(modifier = Modifier.width(TOUCH_STRIP_WIDTH).height(touchStripDp))
+                    Spacer(
+                        modifier = Modifier
+                            .width(TOUCH_STRIP_WIDTH)
+                            .height(touchStripDp)
+                            .then(
+                                if (cal.touchDebug) Modifier.background(Color(0x66FF3B30)) else Modifier
+                            )
+                    )
+                }
+                if (cal.touchDebug) {
+                    TouchDebugLabel(statusBarHeightDp = statusBarHeightDp, pillBottomDp = pillBottomDp)
                 }
             }
 
@@ -432,6 +445,22 @@ fun DynamicIslandOverlay(
             }
         }
     }
+}
+
+/** Mostra, no modo diagnóstico, quantos toques a janela da ilha recebeu e onde. */
+@Composable
+private fun TouchDebugLabel(statusBarHeightDp: Dp, pillBottomDp: Dp) {
+    val info by IslandStateManager.touchDebug.collectAsState()
+    Text(
+        text = "toques ${info.count} (fora ${info.outsideCount}) • ${info.lastAction} @${info.lastX},${info.lastY}\n" +
+            "janela ${info.windowWidth}x${info.windowHeight} • barra ${statusBarHeightDp.value.toInt()}dp • pílula até ${pillBottomDp.value.toInt()}dp",
+        color = Color.White,
+        fontSize = 10.sp,
+        modifier = Modifier
+            .padding(top = 4.dp)
+            .background(Color(0xCC000000), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 3.dp)
+    )
 }
 
 private val TOUCH_STRIP_WIDTH = 150.dp
