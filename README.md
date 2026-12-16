@@ -10,6 +10,13 @@ App Android em **Kotlin + Jetpack Compose** para replicar a Dynamic Island do iP
 - **Notificações com Resposta Rápida (`RemoteInput`):** leia e responda mensagens direto pela ilha expandida.
 - **Eventos do Sistema (`SystemEventsMonitor`):** carregamento/bateria fraca, conexão Bluetooth, modo silencioso/vibrar/som e indicadores de câmera/microfone.
 - **Modo Split (2 atividades):** pílula principal + bolinha lateral interativa para alternar entre duas atividades simultâneas.
+- **Tela bloqueada:** a ilha some com o celular bloqueado ou com a tela apagada e volta ao desbloquear (opção nas configurações).
+- **Timers persistentes:** timers e cronômetro locais sobrevivem a reinício do celular e à morte do processo; o fim é agendado no `AlarmManager` com notificação e som de alarme. Botão **+1 min** no card.
+- **Download concluído:** quando uma notificação com barra de progresso termina, a ilha mostra um ✓ de conclusão.
+- **Bluetooth detalhado:** identifica fones, headphones, caixas de som, relógios e carros, e mostra a bateria quando o aparelho reporta.
+- **Fone com fio:** aviso ao conectar ou desconectar.
+- **Agenda com "Entrar":** links de Google Meet, Zoom, Teams e Webex no local ou na descrição do evento viram um botão no card.
+- **API local:** outros apps podem mostrar atividades na ilha (veja abaixo).
 - **Gestos:** toque abre o app, toque longo expande/recolhe, deslizar horizontalmente dispensa.
 
 ## Como rodar no Galaxy S26 Plus
@@ -18,3 +25,27 @@ App Android em **Kotlin + Jetpack Compose** para replicar a Dynamic Island do iP
 3. Conecte o Galaxy S26 Plus via USB (com Depuração USB ativa) e clique em **Run**.
 4. No app, conceda as 3 permissões (**Sobrepor a outros apps**, **Acesso às notificações** e **Bluetooth/Notificações**) e toque em **Ativar Dynamic Island**.
 5. Use os botões de **Testes rápidos** na tela inicial para validar Timer, Carga e Live Activity na hora.
+
+## API local para outros apps
+Desligada por padrão: ative **API local** nas configurações. Copie [`client/IslandClient.kt`](client/IslandClient.kt) para o seu app e declare no manifesto:
+
+```xml
+<uses-permission android:name="com.dynamicisland.s26.permission.POST_ISLAND_ACTIVITY" />
+<queries><package android:name="com.dynamicisland.s26" /></queries>
+```
+
+A permissão é do tipo *dangerous*, então o usuário aprova cada app. Depois:
+
+```kotlin
+IslandClient.show(context, id = "build", title = "Compilando…", subtitle = "assembleRelease", progress = 0.4f)
+IslandClient.show(context, id = "build", title = "Build concluído", durationMs = 4_000)
+IslandClient.dismiss(context, "build")
+```
+
+Os ids são separados por app remetente (Android 14+), a duração máxima de um aviso temporário é 60 s e os textos são limitados em tamanho.
+
+## Testes
+```bash
+gradle testDebugUnitTest
+```
+O workflow do GitHub compila o APK e roda os testes em todo pull request, sem publicar release.

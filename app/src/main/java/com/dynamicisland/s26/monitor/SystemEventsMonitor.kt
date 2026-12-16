@@ -18,7 +18,9 @@ import android.os.PowerManager
 import android.view.WindowManager
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
+import com.dynamicisland.s26.model.BluetoothKind
 import com.dynamicisland.s26.model.IslandActivity
+import com.dynamicisland.s26.util.BluetoothKinds
 import com.dynamicisland.s26.state.IslandStateManager
 import java.util.function.Consumer
 
@@ -33,6 +35,11 @@ class SystemEventsMonitor(
     private var lowBatteryWarned = false
     private var fullBatteryWarned = false
     private var lastBatteryPercent = 100
+    private var lastHeadsetState: Int? = null
+    private var lastBluetoothAddress: String? = null
+    private var lastBluetoothName: String? = null
+    private var lastBluetoothKind: BluetoothKind? = null
+    private var lastBluetoothConnectedAt = 0L
     @Volatile
     var lastBatteryTempC: Float? = null
         private set
@@ -53,6 +60,8 @@ class SystemEventsMonitor(
                 AudioManager.RINGER_MODE_CHANGED_ACTION -> handleRingerChanged()
                 BluetoothDevice.ACTION_ACL_CONNECTED -> handleBluetoothConnected(intent)
                 PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> handlePowerSaveChanged()
+                AudioManager.ACTION_HEADSET_PLUG -> handleHeadsetPlug(intent, isInitialStickyBroadcast)
+                ACTION_BT_BATTERY_LEVEL_CHANGED -> handleBluetoothBattery(intent)
             }
         }
     }
@@ -128,6 +137,8 @@ class SystemEventsMonitor(
             addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+            addAction(AudioManager.ACTION_HEADSET_PLUG)
+            addAction(ACTION_BT_BATTERY_LEVEL_CHANGED)
         }
         ContextCompat.registerReceiver(
             context,
@@ -343,14 +354,74 @@ class SystemEventsMonitor(
         } ?: return
 
         val name = runCatching { device?.name }.getOrNull() ?: "Dispositivo Bluetooth"
+        val btClass = runCatching { device?.bluetoothClass }.getOrNull()
+        val kind = BluetoothKinds.classify(btClass?.majorDeviceClass, btClass?.deviceClass, name)
+        lastBluetoothAddress = device?.address
+        lastBluetoothConnectedAt = System.currentTimeMillis()
+        showBluetoothAlert(name, kind, levelPercent = null)
+    }
+
+    private fun showBluetoothAlert(name: String, kind: BluetoothKind, levelPercent: Int?) {
+        lastBluetoothName = name
+        lastBluetoothKind = kind
         IslandStateManager.upsertActivity(
             IslandActivity.TransientAlert(
                 id = "bt_connected",
                 type = IslandActivity.TransientAlert.AlertType.BLUETOOTH_CONNECTED,
                 title = name,
-                subtitle = "Conectado",
+                subtitle = "${kind.label} conectado",
+                levelPercent = levelPercent,
+                bluetoothKind = kind,
                 expiresAtMs = System.currentTimeMillis() + 3500L
             )
         )
+    }
+
+    /**
+     * O Android anuncia a bateria de fones e relógios (quando o aparelho reporta) logo após a
+     * conexão. Se chegar poucos segundos depois, completamos o aviso de conexão com a porcentagem.
+     */
+    @Suppress("DEPRECATION")
+    private fun handleBluetoothBattery(intent: Intent) {
+        val level = intent.getIntExtra(EXTRA_BT_BATTERY_LEVEL, -1)
+        if (level !in 0..100) return
+        val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+        } else {
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+        }
+        val address = device?.address ?: return
+        if (address != lastBluetoothAddress) return
+        if (System.currentTimeMillis() - lastBluetoothConnectedAt > 15_000L) return
+        showBluetoothAlert(lastBluetoothName ?: "Dispositivo Bluetooth", lastBluetoothKind ?: BluetoothKind.OTHER, level)
+    }
+
+    private fun handleHeadsetPlug(intent: Intent, initialSticky: Boolean) {
+        // O sticky broadcast inicial descreve o estado atual, não uma mudança.
+        if (initialSticky) {
+            lastHeadsetState = intent.getIntExtra("state", 0)
+            return
+        }
+        val state = intent.getIntExtra("state", 0)
+        if (state == lastHeadsetState) return
+        lastHeadsetState = state
+        val plugged = state == 1
+        val hasMic = intent.getIntExtra("microphone", 0) == 1
+        IslandStateManager.upsertActivity(
+            IslandActivity.TransientAlert(
+                id = "wired_headset",
+                type = if (plugged) IslandActivity.TransientAlert.AlertType.HEADSET_CONNECTED
+                else IslandActivity.TransientAlert.AlertType.HEADSET_DISCONNECTED,
+                title = if (plugged) "Fone com fio conectado" else "Fone com fio desconectado",
+                subtitle = if (plugged && hasMic) "Com microfone" else "",
+                expiresAtMs = System.currentTimeMillis() + 2600L
+            )
+        )
+    }
+
+    private companion object {
+        // Broadcast do sistema com a bateria reportada pelo aparelho Bluetooth (HFP/BLE).
+        const val ACTION_BT_BATTERY_LEVEL_CHANGED = "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"
+        const val EXTRA_BT_BATTERY_LEVEL = "android.bluetooth.device.extra.BATTERY_LEVEL"
     }
 }

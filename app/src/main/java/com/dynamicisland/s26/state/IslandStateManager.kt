@@ -56,6 +56,20 @@ object IslandStateManager {
         _uiState.update { it.copy(isFullscreen = fullscreen) }
     }
 
+    /** Ao bloquear, um card aberto volta ao estado compacto para não reaparecer expandido. */
+    fun setLocked(locked: Boolean) {
+        _uiState.update { state ->
+            if (!locked) return@update state.copy(isLocked = false)
+            val mode = when {
+                state.mode != IslandMode.EXPANDED -> state.mode
+                state.secondary != null -> IslandMode.SPLIT
+                state.primary != null -> IslandMode.COMPACT
+                else -> IslandMode.IDLE
+            }
+            state.copy(isLocked = true, mode = mode, showStackPeek = false)
+        }
+    }
+
     fun updatePrivacy(cameraActive: Boolean? = null, micActive: Boolean? = null) {
         _uiState.update { state ->
             val updated = PrivacyIndicators(

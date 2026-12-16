@@ -19,6 +19,16 @@
     <uses-permission android:name="android.permission.DETECT_SCREEN_RECORDING" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- Timers locais: aviso no segundo exato mesmo em sono profundo (opcional, o usuário concede) -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+
+    <!-- API local: outros apps só podem postar na ilha se o usuário aprovar esta permissão -->
+    <permission
+        android:name="com.dynamicisland.s26.permission.POST_ISLAND_ACTIVITY"
+        android:description="@string/api_permission_description"
+        android:label="@string/api_permission_label"
+        android:protectionLevel="dangerous" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
@@ -66,6 +76,20 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".service.TimerAlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".api.IslandApiReceiver"
+            android:exported="true"
+            android:permission="com.dynamicisland.s26.permission.POST_ISLAND_ACTIVITY">
+            <intent-filter>
+                <action android:name="com.dynamicisland.s26.api.SHOW" />
+                <action android:name="com.dynamicisland.s26.api.DISMISS" />
             </intent-filter>
         </receiver>
 

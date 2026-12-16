@@ -11,6 +11,15 @@ enum class IslandMode {
     EXPANDED    // Card completo expandido com controles e ações
 }
 
+enum class BluetoothKind(val label: String) {
+    EARBUDS("Fones"),
+    HEADPHONES("Headphone"),
+    SPEAKER("Caixa de som"),
+    WATCH("Relógio"),
+    CAR("Carro"),
+    OTHER("Dispositivo")
+}
+
 enum class RingerModeType {
     NORMAL,
     VIBRATE,
@@ -42,7 +51,9 @@ data class CalibrationConfig(
     val autoStartOnBoot: Boolean = true,
     val privacyHideBody: Boolean = false,
     val showSystemStats: Boolean = false,
-    val mutedPackages: Set<String> = emptySet()
+    val mutedPackages: Set<String> = emptySet(),
+    val hideWhenLocked: Boolean = true,
+    val localApiEnabled: Boolean = false
 )
 
 data class RemoteReplyAction(
@@ -87,6 +98,7 @@ sealed interface IslandActivity {
         val temperatureC: Float? = null,
         val timeToFullMin: Long? = null,
         val powerHistory: List<Float> = emptyList(),
+        val bluetoothKind: BluetoothKind? = null,
         val expiresAtMs: Long = System.currentTimeMillis() + 3500L
     ) : IslandActivity {
         override val priority: Int = 90
@@ -102,7 +114,11 @@ sealed interface IslandActivity {
             RINGER_NORMAL,
             DND_ON,
             DND_OFF,
-            SCREENSHOT
+            SCREENSHOT,
+            TIMER_DONE,
+            TASK_DONE,
+            HEADSET_CONNECTED,
+            HEADSET_DISCONNECTED
         }
     }
 
@@ -182,6 +198,8 @@ sealed interface IslandActivity {
         val location: String,
         val beginMs: Long,
         val endMs: Long,
+        val joinUrl: String? = null,
+        val joinLabel: String? = null,
         override val contentIntent: PendingIntent? = null
     ) : IslandActivity {
         override val priority: Int = 66
@@ -288,6 +306,7 @@ data class IslandUiState(
     val showStackPeek: Boolean = false,
     val privacy: PrivacyIndicators = PrivacyIndicators(),
     val isFullscreen: Boolean = false,
+    val isLocked: Boolean = false,
     val cutout: CutoutGeometry = CutoutGeometry(),
     val calibration: CalibrationConfig = CalibrationConfig(),
     val isServiceRunning: Boolean = false

@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">Dynamic Island S26</string>
     <string name="notification_listener_label">Dynamic Island S26 Listener</string>
+    <string name="api_permission_label">mostrar atividades na Dynamic Island</string>
+    <string name="api_permission_description">Permite que o app mostre e atualize atividades na Dynamic Island.</string>
 </resources>

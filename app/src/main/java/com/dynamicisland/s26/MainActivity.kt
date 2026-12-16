@@ -59,6 +59,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dynamicisland.s26.model.CalibrationConfig
 import com.dynamicisland.s26.model.IdleStyle
+import com.dynamicisland.s26.model.BluetoothKind
 import com.dynamicisland.s26.model.IslandActivity
 import com.dynamicisland.s26.model.IslandTheme
 import com.dynamicisland.s26.monitor.TimerManager
@@ -71,6 +72,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         IslandStateManager.updateCalibration(CalibrationStore.load(this))
+        TimerManager.init(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF0A0A0C)) {
@@ -319,6 +321,16 @@ private fun SetupScreen() {
                     IslandStateManager.updateCalibration(updated)
                     CalibrationStore.save(context, updated)
                 }
+                ToggleRow("Ocultar com a tela bloqueada", cal.hideWhenLocked) {
+                    val updated = cal.copy(hideWhenLocked = it)
+                    IslandStateManager.updateCalibration(updated)
+                    CalibrationStore.save(context, updated)
+                }
+                ToggleRow("API local (outros apps postam na ilha)", cal.localApiEnabled) {
+                    val updated = cal.copy(localApiEnabled = it)
+                    IslandStateManager.updateCalibration(updated)
+                    CalibrationStore.save(context, updated)
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -530,12 +542,51 @@ private fun SetupScreen() {
                                 title = "Daily ZeloHora",
                                 location = "Google Meet",
                                 beginMs = System.currentTimeMillis() + 600_000L,
-                                endMs = System.currentTimeMillis() + 2400_000L
+                                endMs = System.currentTimeMillis() + 2400_000L,
+                                joinUrl = "https://meet.google.com/abc-defg-hij",
+                                joinLabel = "Meet"
                             )
                         )
                     },
                     modifier = Modifier.weight(1f)
                 ) { Text("Reunião") }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        IslandStateManager.upsertActivity(
+                            IslandActivity.TransientAlert(
+                                id = "task_done",
+                                type = IslandActivity.TransientAlert.AlertType.TASK_DONE,
+                                title = "Concluído",
+                                subtitle = "relatorio.pdf",
+                                expiresAtMs = System.currentTimeMillis() + 3000L
+                            )
+                        )
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Download ✓") }
+
+                OutlinedButton(
+                    onClick = {
+                        IslandStateManager.upsertActivity(
+                            IslandActivity.TransientAlert(
+                                id = "bt_connected",
+                                type = IslandActivity.TransientAlert.AlertType.BLUETOOTH_CONNECTED,
+                                title = "Galaxy Buds3 Pro",
+                                subtitle = "${BluetoothKind.EARBUDS.label} conectado",
+                                levelPercent = 84,
+                                bluetoothKind = BluetoothKind.EARBUDS,
+                                expiresAtMs = System.currentTimeMillis() + 3500L
+                            )
+                        )
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Buds") }
             }
         }
     }

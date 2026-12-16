@@ -18,6 +18,8 @@ object CalibrationStore {
     private const val KEY_PRIVACY_HIDE_BODY = "privacy_hide_body"
     private const val KEY_SYSTEM_STATS = "system_stats"
     private const val KEY_MUTED_PACKAGES = "muted_packages"
+    private const val KEY_HIDE_WHEN_LOCKED = "hide_when_locked"
+    private const val KEY_LOCAL_API = "local_api_enabled"
 
     fun load(context: Context): CalibrationConfig {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -39,7 +41,9 @@ object CalibrationStore {
             autoStartOnBoot = prefs.getBoolean(KEY_AUTO_BOOT, true),
             privacyHideBody = prefs.getBoolean(KEY_PRIVACY_HIDE_BODY, false),
             showSystemStats = prefs.getBoolean(KEY_SYSTEM_STATS, false),
-            mutedPackages = muted
+            mutedPackages = muted,
+            hideWhenLocked = prefs.getBoolean(KEY_HIDE_WHEN_LOCKED, true),
+            localApiEnabled = prefs.getBoolean(KEY_LOCAL_API, false)
         )
     }
 
@@ -56,6 +60,8 @@ object CalibrationStore {
             .putBoolean(KEY_PRIVACY_HIDE_BODY, config.privacyHideBody)
             .putBoolean(KEY_SYSTEM_STATS, config.showSystemStats)
             .putStringSet(KEY_MUTED_PACKAGES, config.mutedPackages)
+            .putBoolean(KEY_HIDE_WHEN_LOCKED, config.hideWhenLocked)
+            .putBoolean(KEY_LOCAL_API, config.localApiEnabled)
             .apply()
     }
 }
